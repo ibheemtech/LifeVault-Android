@@ -122,7 +122,7 @@ fun PasswordsScreen(onBack: () -> Unit) {
             OutlinedTextField(title,{title=it.take(100)},label={Text("Account name")},singleLine=true)
             OutlinedTextField(username,{username=it.take(200)},label={Text("Username or email")},singleLine=true)
             OutlinedTextField(password,{password=it.take(2048)},label={Text("Password")},singleLine=true,visualTransformation=if(reveal)VisualTransformation.None else PasswordVisualTransformation(),trailingIcon={IconButton(onClick={reveal=!reveal}){Icon(if(reveal)Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,"Show or hide password")}})
-            OutlinedTextField(website,{website=it.take(200)},label={Text("Website (optional)")},singleLine=true)
+            OutlinedTextField(website,{website=it.take(200)},label={Text("Website or app (optional)")},placeholder={Text("example.com or app://com.example.app")},singleLine=true)
             OutlinedTextField(note,{note=it.take(2000)},label={Text("Note (optional)")},minLines=2,maxLines=3)
         }},
         confirmButton={TextButton(enabled=!busy&&title.isNotBlank()&&password.isNotEmpty(),onClick={scope.launch{busy=true;runCatching{EncryptedPasswordStore.save(context,editing?.id,title,username,password,website,note)}.onSuccess{status="Login securely saved.";dialog=false;refresh()}.onFailure{status=it.message?:"Could not save login."};busy=false}}){Text(if(busy)"Saving…" else "Save")}},
