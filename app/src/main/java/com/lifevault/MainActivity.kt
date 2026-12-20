@@ -680,6 +680,8 @@ private fun FilesVaultScreen(onBack: () -> Unit) {
     var status by remember { mutableStateOf("Files are encrypted on this device before being saved.") }
     var busy by remember { mutableStateOf(false) }
     var pendingExport by remember { mutableStateOf<VaultFileInfo?>(null) }
+    var previewName by remember { mutableStateOf<String?>(null) }
+    var previewBytes by remember { mutableStateOf<ByteArray?>(null) }
 
     fun refresh() {
         scope.launch {
@@ -699,6 +701,18 @@ private fun FilesVaultScreen(onBack: () -> Unit) {
             runCatching { EncryptedFileStore.importFile(context, uri, selectedFolder) }
                 .onSuccess { status = "${it.name} was encrypted and saved." }
                 .onFailure { status = it.message ?: "Could not import this file." }
+            refresh()
+        }
+    }
+    val folderImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) scope.launch {
+            busy = true
+            status = "Importing folder and encrypting its files..."
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                EncryptedFileStore.importFolder(context, uri, selectedFolder)
+            }.onSuccess { status = "Imported $it file(s) from the selected folder." }
+                .onFailure { status = it.message ?: "Could not import the selected folder." }
             refresh()
         }
     }
@@ -741,8 +755,11 @@ private fun FilesVaultScreen(onBack: () -> Unit) {
                     Button(onClick = { importLauncher.launch(arrayOf("*/*")) }, enabled = !busy, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(5.dp)); Text("Add file")
                     }
+                    OutlinedButton(onClick = { folderImportLauncher.launch(null) }, enabled = !busy, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Rounded.FolderOpen, null); Spacer(Modifier.width(5.dp)); Text("Add folder")
+                    }
                     OutlinedButton(onClick = { showCreateFolder = true }, enabled = !busy && selectedFolder == "root") {
-                        Icon(Icons.Rounded.CreateNewFolder, null); Spacer(Modifier.width(5.dp)); Text("New folder")
+                        Icon(Icons.Rounded.CreateNewFolder, null); Spacer(Modifier.width(5.dp)); Text("New")
                     }
                 }
             }
@@ -771,7 +788,7 @@ private fun FilesVaultScreen(onBack: () -> Unit) {
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                 lazyItems(files, key = { it.id }) { file ->
-                    Card(shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E))) {
+                    Card(onClick = { scope.launch { busy = true; runCatching { EncryptedFileStore.readFile(context, file.id, file.folderId) }.onSuccess { (name, bytes) -> previewName = name; previewBytes = bytes }.onFailure { status = it.message ?: "Could not preview this file." }; busy = false } }, shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E))) {
                         Row(Modifier.fillMaxWidth().padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.InsertDriveFile, null, tint = Color(0xFF9EAEFF))
                             Spacer(Modifier.width(9.dp))
