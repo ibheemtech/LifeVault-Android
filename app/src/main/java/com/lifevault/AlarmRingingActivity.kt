@@ -13,6 +13,7 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.app.NotificationManagerCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -95,7 +96,7 @@ class AlarmRingingActivity : Activity() {
         }
         root.addView(label, match())
         val snooze = makeButton("SNOOZE  ·  5 MINUTES", Color.rgb(74, 105, 178), Color.WHITE)
-        snooze.setOnClickListener { sendAlarmAction(LifeVaultAlarm.ACTION_SNOOZE); finish() }
+        snooze.setOnClickListener {\n            LifeVaultAlarm.scheduleAfterDelay(this, alarmId, alarmLabel, 5 * 60 * 1000L)\n            stopCurrentAlarm()\n            finish()\n        }
         root.addView(snooze, buttonParams())
         val changeTime = makeButton("CHANGE ALARM TIME", Color.rgb(28, 43, 68), Color.rgb(190, 207, 244))
         changeTime.setOnClickListener {
@@ -109,7 +110,7 @@ class AlarmRingingActivity : Activity() {
         }
         root.addView(changeTime, buttonParams().apply { topMargin = dp(12) })
         val stop = makeButton("DISMISS ALARM", Color.rgb(32, 44, 65), Color.rgb(225, 233, 247))
-        stop.setOnClickListener { sendAlarmAction(LifeVaultAlarm.ACTION_STOP); finish() }
+        stop.setOnClickListener { stopCurrentAlarm(); finish() }
         root.addView(stop, buttonParams().apply { topMargin = dp(10) })
         val footer = TextView(this).apply {
             text = "LIFEVault  •  PERSONAL TIME, PROTECTED"
@@ -134,12 +135,11 @@ class AlarmRingingActivity : Activity() {
         alarmLabel = intent?.getStringExtra(LifeVaultAlarm.EXTRA_LABEL) ?: "LifeVault alarm"
     }
 
-    private fun sendAlarmAction(action: String) {
-        sendBroadcast(Intent(this, LifeVaultAlarmActionReceiver::class.java).apply {
-            this.action = action
-            putExtra(LifeVaultAlarm.EXTRA_ID, alarmId)
-            putExtra(LifeVaultAlarm.EXTRA_LABEL, alarmLabel)
-        })
+    private fun stopCurrentAlarm() {
+        // Stop the ringing service directly from the visible alarm screen. This avoids
+        // relying on a queued broadcast while the activity is closing.
+        stopService(Intent(this, LifeVaultAlarmRingingService::class.java))
+        NotificationManagerCompat.from(this).cancel(alarmId)
     }
 
     private fun makeButton(textValue: String, color: Int, textColor: Int) = Button(this).apply {
