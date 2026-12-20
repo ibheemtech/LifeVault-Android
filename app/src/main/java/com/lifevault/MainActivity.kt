@@ -74,6 +74,8 @@ private fun LifeVaultApp() {
             AlarmScreen(onBack = { selectedModule = null })
         } else if (module == "Notes") {
             NotesScreen(onBack = { selectedModule = null })
+        } else if (module == "Calendar") {
+            CalendarScreen(onBack = { selectedModule = null })
         } else if (module == "Finance") {
             FinanceScreen(onBack = { selectedModule = null })
         } else if (module == "Passwords") {
