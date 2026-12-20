@@ -9,7 +9,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -27,8 +29,17 @@ fun SettingsScreen(
     onIcon: (String) -> Unit,
     splashEnabled: Boolean,
     onSplash: (Boolean) -> Unit,
+    accountEmail: String,
+    authToken: String,
+    onEmailChanged: (String) -> Unit,
     onBack: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+    var currentPassword by remember { mutableStateOf("") }
+    var newEmail by remember { mutableStateOf(accountEmail) }
+    var newPassword by remember { mutableStateOf("") }
+    var accountStatus by remember { mutableStateOf("Account changes require your current password.") }
+    var accountBusy by remember { mutableStateOf(false) }
     val page = if (darkMode) Color(0xFF090D18) else Color(0xFFF2F5FB)
     val card = if (darkMode) Color(0xFF151D2E) else Color.White
     val text = if (darkMode) Color.White else Color(0xFF172033)
@@ -115,6 +126,36 @@ fun SettingsScreen(
                     Text("Show a short animated LifeVault intro when the app opens.", color = muted, style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(checked = splashEnabled, onCheckedChange = onSplash)
+            }
+        }
+        Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = card)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Account & security", color = text, fontWeight = FontWeight.Bold)
+                Text("Signed in as $accountEmail", color = muted, style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(value = currentPassword, onValueChange = { currentPassword = it }, label = { Text("Current password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = newEmail, onValueChange = { newEmail = it }, label = { Text("New email address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Button(enabled = !accountBusy && currentPassword.isNotBlank() && newEmail.isNotBlank() && newEmail != accountEmail, onClick = {
+                    scope.launch {
+                        accountBusy = true
+                        val result = AuthApi.changeEmail(authToken, currentPassword, newEmail.trim())
+                        accountStatus = result.message
+                        if (result.success) { onEmailChanged(newEmail.trim()); currentPassword = "" }
+                        accountBusy = false
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Update email") }
+                Divider(color = muted.copy(alpha = .2f))
+                OutlinedTextField(value = newPassword, onValueChange = { newPassword = it }, label = { Text("New password (12+ characters)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+                Button(enabled = !accountBusy && currentPassword.isNotBlank() && newPassword.length >= 12, onClick = {
+                    scope.launch {
+                        accountBusy = true
+                        val result = AuthApi.changePassword(authToken, currentPassword, newPassword)
+                        accountStatus = result.message
+                        if (result.success) { currentPassword = ""; newPassword = "" }
+                        accountBusy = false
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Update password") }
+                Text(accountStatus, color = muted, style = MaterialTheme.typography.bodySmall)
+                if (accountBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
         }
         Text("Your appearance, icon choice and welcome-animation preference are saved on this device.", color = muted, style = MaterialTheme.typography.labelSmall)
