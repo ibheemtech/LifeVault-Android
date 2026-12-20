@@ -166,10 +166,7 @@ class LifeVaultAlarmActionReceiver : BroadcastReceiver() {
         val id = intent.getIntExtra(LifeVaultAlarm.EXTRA_ID, 0)
         when (intent.action) {
             LifeVaultAlarm.ACTION_STOP -> {
-                context.startService(Intent(context, LifeVaultAlarmRingingService::class.java).apply {
-                    action = LifeVaultAlarm.ACTION_STOP
-                    putExtra(LifeVaultAlarm.EXTRA_ID, id)
-                })
+                context.stopService(Intent(context, LifeVaultAlarmRingingService::class.java))
                 NotificationManagerCompat.from(context).cancel(id)
             }
             LifeVaultAlarm.ACTION_SNOOZE -> {
