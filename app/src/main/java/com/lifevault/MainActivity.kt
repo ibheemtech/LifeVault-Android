@@ -38,6 +38,7 @@ class MainActivity : ComponentActivity() {
 }
 
 private data class VaultModule(val title: String, val subtitle: String, val icon: ImageVector)
+private data class VaultSearchMatch(val module: String, val title: String, val detail: String)
 
 @Composable
 private fun LifeVaultApp() {
@@ -197,9 +198,11 @@ private fun Dashboard(
     var searchQuery by remember { mutableStateOf("") }
     val context = LocalContext.current
     var matchingVaultFiles by remember { mutableStateOf<List<VaultFileInfo>>(emptyList()) }
+    var matchingVaultItems by remember { mutableStateOf<List<VaultSearchMatch>>(emptyList()) }
     LaunchedEffect(searchQuery) {
         if (searchQuery.isBlank()) {
             matchingVaultFiles = emptyList()
+            matchingVaultItems = emptyList()
         } else {
             matchingVaultFiles = runCatching {
                 val folders = EncryptedFileStore.listFolders(context)
@@ -207,6 +210,20 @@ private fun Dashboard(
                     .filter { it.name.contains(searchQuery, ignoreCase = true) }
                     .take(8)
             }.getOrDefault(emptyList())
+            val matches = mutableListOf<VaultSearchMatch>()
+            runCatching { EncryptedNoteStore.list(context) }.getOrDefault(emptyList())
+                .filter { it.title.contains(searchQuery, true) || it.body.contains(searchQuery, true) }
+                .take(8).forEach { matches += VaultSearchMatch("Notes", it.title, it.body.take(90)) }
+            runCatching { EncryptedPasswordStore.list(context) }.getOrDefault(emptyList())
+                .filter { it.title.contains(searchQuery, true) || it.username.contains(searchQuery, true) || it.website.contains(searchQuery, true) }
+                .take(8).forEach { matches += VaultSearchMatch("Passwords", it.title, listOf(it.username, it.website).filter { value -> value.isNotBlank() }.joinToString(" • ")) }
+            runCatching { EncryptedFinanceStore.list(context) }.getOrDefault(emptyList())
+                .filter { it.category.contains(searchQuery, true) || it.note.contains(searchQuery, true) || it.type.contains(searchQuery, true) }
+                .take(8).forEach { matches += VaultSearchMatch("Finance", it.category, it.type + " transaction") }
+            runCatching { EncryptedReminderStore.list(context) }.getOrDefault(emptyList())
+                .filter { it.title.contains(searchQuery, true) || it.details.contains(searchQuery, true) }
+                .take(8).forEach { matches += VaultSearchMatch("Calendar", it.title, it.details.take(90)) }
+            matchingVaultItems = matches.take(20)
         }
     }
     val modules = listOf(
@@ -271,6 +288,34 @@ private fun Dashboard(
             val visibleModules = modules.filter {
                 it.title.contains(searchQuery, ignoreCase = true) ||
                     it.subtitle.contains(searchQuery, ignoreCase = true)
+            }
+            if (searchQuery.isNotBlank() && matchingVaultItems.isNotEmpty()) {
+                Text("Private content", color = foreground, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                matchingVaultItems.forEach { match ->
+                    Card(
+                        onClick = { onModule(match.module) },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = surface)
+                    ) {
+                        Row(Modifier.fillMaxWidth().padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                when (match.module) {
+                                    "Notes" -> Icons.Rounded.Description
+                                    "Passwords" -> Icons.Rounded.Lock
+                                    "Finance" -> Icons.Rounded.AccountBalanceWallet
+                                    else -> Icons.Rounded.CalendarMonth
+                                },
+                                null, tint = Color(0xFF8B9CFF)
+                            )
+                            Spacer(Modifier.width(9.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(match.title, color = foreground, maxLines = 1)
+                                Text(match.module + if (match.detail.isBlank()) "" else " • " + match.detail, color = muted, style = MaterialTheme.typography.labelSmall, maxLines = 2)
+                            }
+                            Icon(Icons.Rounded.ChevronRight, null, tint = muted)
+                        }
+                    }
+                }
             }
             if (searchQuery.isNotBlank()) {
                 Text("Matching encrypted files", color = foreground, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
