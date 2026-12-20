@@ -225,6 +225,9 @@ private fun Dashboard(
             runCatching { EncryptedReminderStore.list(context) }.getOrDefault(emptyList())
                 .filter { it.title.contains(searchQuery, true) || it.details.contains(searchQuery, true) }
                 .take(8).forEach { matches += VaultSearchMatch("Calendar", it.title, it.details.take(90)) }
+            runCatching { EncryptedDiaryStore.list(context) }.getOrDefault(emptyList())
+                .filter { it.title.contains(searchQuery, true) || it.body.contains(searchQuery, true) }
+                .take(8).forEach { matches += VaultSearchMatch("Diary", it.title, it.body.take(90)) }
             matchingVaultItems = matches.take(20)
         }
     }
@@ -306,6 +309,7 @@ private fun Dashboard(
                                     "Notes" -> Icons.Rounded.Description
                                     "Passwords" -> Icons.Rounded.Lock
                                     "Finance" -> Icons.Rounded.AccountBalanceWallet
+                                    "Diary" -> Icons.Rounded.MenuBook
                                     else -> Icons.Rounded.CalendarMonth
                                 },
                                 null, tint = Color(0xFF8B9CFF)
