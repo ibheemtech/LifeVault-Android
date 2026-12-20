@@ -36,6 +36,10 @@ fun SettingsScreen(
     onBiometric: (Boolean) -> Unit,
     moduleLocks: Map<String, Boolean>,
     onModuleLock: (String, Boolean) -> Unit,
+    accountEmail: String,
+    authToken: String,
+    onEmailChanged: (String) -> Unit,
+    onPasswordChanged: () -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -154,6 +158,69 @@ fun SettingsScreen(
                         Switch(checked = enabled, onCheckedChange = { requested -> pendingLock = name to requested; lockPin = ""; lockStatus = "Confirm your LifeVault PIN to change this setting." })
                     }
                 }
+            }
+        }
+        Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = card)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Account & security", color = text, fontWeight = FontWeight.Bold)
+                Text("Signed in as $accountEmail", color = muted, style = MaterialTheme.typography.bodySmall)
+                var currentPassword by remember { mutableStateOf("") }
+                var newEmail by remember(accountEmail) { mutableStateOf(accountEmail) }
+                var newPassword by remember { mutableStateOf("") }
+                var accountStatus by remember { mutableStateOf("Verify your current account password before making changes.") }
+                var accountBusy by remember { mutableStateOf(false) }
+                OutlinedTextField(
+                    value = currentPassword, onValueChange = { currentPassword = it },
+                    label = { Text("Current account password") },
+                    visualTransformation = PasswordVisualTransformation(), singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = newEmail, onValueChange = { newEmail = it.trim() },
+                    label = { Text("New email address") }, singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    enabled = !accountBusy && currentPassword.isNotBlank() && newEmail.isNotBlank() && newEmail != accountEmail,
+                    onClick = {
+                        scope.launch {
+                            accountBusy = true
+                            val result = AuthApi.changeEmail(authToken, currentPassword, newEmail.trim())
+                            accountStatus = result.message
+                            if (result.success) {
+                                onEmailChanged(newEmail.trim())
+                                currentPassword = ""
+                            }
+                            accountBusy = false
+                        }
+                    }, modifier = Modifier.fillMaxWidth()
+                ) { Text("Update email") }
+                Divider(color = muted.copy(alpha = .2f))
+                OutlinedTextField(
+                    value = newPassword, onValueChange = { newPassword = it },
+                    label = { Text("New password (12+ characters)") },
+                    visualTransformation = PasswordVisualTransformation(), singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    enabled = !accountBusy && currentPassword.isNotBlank() && newPassword.length >= 12,
+                    onClick = {
+                        scope.launch {
+                            accountBusy = true
+                            val result = AuthApi.changePassword(authToken, currentPassword, newPassword)
+                            accountStatus = result.message
+                            if (result.success) {
+                                currentPassword = ""
+                                newPassword = ""
+                                onPasswordChanged()
+                            }
+                            accountBusy = false
+                        }
+                    }, modifier = Modifier.fillMaxWidth()
+                ) { Text("Change password") }
+                Text(accountStatus, color = muted, style = MaterialTheme.typography.bodySmall)
+                if (accountBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("Changing your password signs this device out so you can sign in again with the new password.", color = muted, style = MaterialTheme.typography.labelSmall)
             }
         }
         Text("Your appearance, security and welcome-animation preferences are saved on this device.", color = muted, style = MaterialTheme.typography.labelSmall)
