@@ -72,6 +72,8 @@ private fun LifeVaultApp() {
             FilesVaultScreen(onBack = { selectedModule = null })
         } else if (module == "Alarms") {
             AlarmScreen(onBack = { selectedModule = null })
+        } else if (module == "Notes") {
+            NotesScreen(onBack = { selectedModule = null })
         } else {
             AlertDialog(
                 onDismissRequest = { selectedModule = null },
