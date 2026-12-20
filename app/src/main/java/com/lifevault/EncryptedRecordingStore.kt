@@ -22,7 +22,7 @@ object EncryptedRecordingStore {
   try{temp.outputStream().buffered().use{it.write(encrypted.iv);it.write(encrypted.ciphertext)};check(temp.renameTo(target)){"Could not save encrypted recording."}}finally{if(temp.exists())temp.delete();audio.fill(0)}
   PrivateRecording(id,created,durationMs,source.length())
  }
- suspend fun list(c:Context):List<PrivateRecording>=withContext(Dispatchers.IO){
+ suspend fun list(c:Context):List<PrivateRecording> = withContext(Dispatchers.IO){
   dir(c).listFiles{f->f.extension=="lvr"}.orEmpty().mapNotNull{f->runCatching{
    val raw=f.readBytes();require(raw.size>12)
    val plain=VaultCrypto.decrypt(VaultCrypto.EncryptedPayload(raw.copyOfRange(0,12),raw.copyOfRange(12,raw.size)))
