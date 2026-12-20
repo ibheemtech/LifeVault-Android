@@ -92,7 +92,25 @@ import kotlinx.coroutines.launch
  )
  if(showDate){
   val state=rememberDatePickerState(initialSelectedDateMillis=dueAt)
-  DatePickerDialog(onDismissRequest={showDate=false},confirmButton={TextButton(onClick={state.selectedDateMillis?.let{selected->val c=java.util.Calendar.getInstance().apply{timeInMillis=dueAt;val old=java.util.Calendar.getInstance().apply{timeInMillis=dueAt};set(java.util.Calendar.YEAR,java.util.Calendar.getInstance().apply{timeInMillis=selected}.get(java.util.Calendar.YEAR));set(java.util.Calendar.MONTH,java.util.Calendar.getInstance().apply{timeInMillis=selected}.get(java.util.Calendar.MONTH));set(java.util.Calendar.DAY_OF_MONTH,java.util.Calendar.getInstance().apply{timeInMillis=selected}.get(java.util.Calendar.DAY_OF_MONTH)};dueAt=c.timeInMillis};showDate=false}){Text("Set date")}},dismissButton={TextButton(onClick={showDate=false}){Text("Cancel")}}){DatePicker(state=state)}
+  DatePickerDialog(
+   onDismissRequest = { showDate = false },
+   confirmButton = {
+    TextButton(onClick = {
+     state.selectedDateMillis?.let { selected ->
+      val picked = java.util.Calendar.getInstance().apply { timeInMillis = selected }
+      val updated = java.util.Calendar.getInstance().apply {
+       timeInMillis = dueAt
+       set(java.util.Calendar.YEAR, picked.get(java.util.Calendar.YEAR))
+       set(java.util.Calendar.MONTH, picked.get(java.util.Calendar.MONTH))
+       set(java.util.Calendar.DAY_OF_MONTH, picked.get(java.util.Calendar.DAY_OF_MONTH))
+      }
+      dueAt = updated.timeInMillis
+     }
+     showDate = false
+    }) { Text("Set date") }
+   },
+   dismissButton = { TextButton(onClick = { showDate = false }) { Text("Cancel") } }
+  ) { DatePicker(state = state) }
  }
  if(showTime){
   val cal=java.util.Calendar.getInstance().apply{timeInMillis=dueAt};val state=rememberTimePickerState(initialHour=cal.get(java.util.Calendar.HOUR_OF_DAY),initialMinute=cal.get(java.util.Calendar.MINUTE))
