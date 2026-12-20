@@ -15,6 +15,7 @@ object EncryptedRecordingStore {
  private fun file(c:Context,id:String):File{require(id.matches(Regex("[0-9a-fA-F-]{36}")));return File(dir(c),"$id.lvr")}
  suspend fun save(c:Context,source:File,durationMs:Long):PrivateRecording=withContext(Dispatchers.IO){
   require(source.isFile&&source.length()>0){"No audio was recorded."}
+  require(source.length()<=100L*1024*1024){"Recordings must be 100 MB or smaller in this version."}
   val audio=source.readBytes()
   val created=System.currentTimeMillis()
   val payload=ByteArrayOutputStream().also{b->DataOutputStream(b).use{d->d.writeLong(created);d.writeLong(durationMs);d.writeLong(audio.size.toLong());d.write(audio)}}.toByteArray()
