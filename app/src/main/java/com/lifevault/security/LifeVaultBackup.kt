@@ -119,9 +119,7 @@ object LifeVaultBackup {
         }
         // Validate all records before writing any restored data.
         decoded.forEach { (path, bytes) ->
-            if (!path.endsWith("/.foldername")) {
-                require(bytes.size > IV_SIZE) { "An encrypted backup item is invalid." }
-            } else {
+            if (path.endsWith("/.foldername")) {
                 val name = bytes.toString(Charsets.UTF_8)
                 require(name.isNotBlank() && name.length <= 60) { "Invalid folder metadata." }
             }
@@ -135,15 +133,9 @@ object LifeVaultBackup {
                 target.parentFile?.mkdirs()
                 writeAtomically(target, bytes)
             } else {
-                val oldPayload = VaultCrypto.EncryptedPayload(
-                    bytes.copyOfRange(0, IV_SIZE),
-                    bytes.copyOfRange(IV_SIZE, bytes.size)
-                )
-                val decrypted = VaultCrypto.decrypt(oldPayload)
-                val replacement = VaultCrypto.encrypt(decrypted)
+                val replacement = VaultCrypto.encrypt(bytes)
                 target.parentFile?.mkdirs()
                 writeAtomically(target, replacement.iv + replacement.ciphertext)
-                decrypted.fill(0)
             }
         }
         plain.fill(0)
@@ -167,7 +159,7 @@ object LifeVaultBackup {
                         val plain = VaultCrypto.decrypt(
                             VaultCrypto.EncryptedPayload(raw.copyOfRange(0, IV_SIZE), raw.copyOfRange(IV_SIZE, raw.size))
                         )
-                        result += relative to (VaultCrypto.encrypt(plain).iv + VaultCrypto.encrypt(plain).ciphertext)
+                        result += relative to plain
                     }
                 }
             }
@@ -180,8 +172,7 @@ object LifeVaultBackup {
                 val plain = VaultCrypto.decrypt(
                     VaultCrypto.EncryptedPayload(raw.copyOfRange(0, IV_SIZE), raw.copyOfRange(IV_SIZE, raw.size))
                 )
-                val encrypted = VaultCrypto.encrypt(plain)
-                result += name to (encrypted.iv + encrypted.ciphertext)
+                result += name to plain
             }
         }
         return result
