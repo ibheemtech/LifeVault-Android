@@ -76,6 +76,8 @@ private fun LifeVaultApp() {
             token = session.second
             pinSetup = !AppSecurityStore.hasPin(context)
             locked = !pinSetup
+        } else {
+            AppSecurityStore.clearAll(context)
         }
         initialized = true
     }
@@ -109,7 +111,7 @@ private fun LifeVaultApp() {
                             accountEmail = email
                             token = accessToken
                             pinSetup = !AppSecurityStore.hasPin(context)
-                            locked = false
+                            locked = !pinSetup
                         }
                     }
                 )
