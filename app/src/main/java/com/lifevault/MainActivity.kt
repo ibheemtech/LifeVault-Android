@@ -66,6 +66,7 @@ private fun LifeVaultApp() {
     var biometricEnabled by remember { mutableStateOf(preferences.getBoolean("biometric_unlock", false)) }
     var darkMode by remember { mutableStateOf(preferences.getBoolean("dark_mode", true)) }
     var selectedModule by remember { mutableStateOf<String?>(null) }
+    var unlockedModules by remember { mutableStateOf<Set<String>>(emptySet()) }
     var backgroundStyle by remember { mutableStateOf(preferences.getString("background_style", "Midnight") ?: "Midnight") }
     var selectedIcon by remember { mutableStateOf(preferences.getString("launcher_icon", "blue") ?: "blue") }
     var splashEnabled by remember { mutableStateOf(preferences.getBoolean("splash_enabled", true)) }
@@ -168,7 +169,9 @@ private fun LifeVaultApp() {
         }
     }
     selectedModule?.let { module ->
-        if (module == "Settings") {
+        if (ModuleLockStore.isEnabled(context, module) && module !in unlockedModules) {
+            ModuleLockGate(module, darkMode, onVerified = { unlockedModules = unlockedModules + module }, onBack = { selectedModule = null })
+        } else if (module == "Settings") {
             SettingsScreen(
                 darkMode = darkMode,
                 onTheme = { darkMode = it; preferences.edit().putBoolean("dark_mode", it).apply() },
@@ -180,6 +183,8 @@ private fun LifeVaultApp() {
                 onSplash = { splashEnabled = it; preferences.edit().putBoolean("splash_enabled", it).apply() },
                 biometricEnabled = biometricEnabled,
                 onBiometric = { biometricEnabled = it; preferences.edit().putBoolean("biometric_unlock", it).apply() },
+                moduleLocks = ModuleLockStore.modules().associateWith { ModuleLockStore.isEnabled(context, it) },
+                onModuleLock = { name, enabled -> ModuleLockStore.setEnabled(context, name, enabled); unlockedModules = unlockedModules - name },
                 onBack = { selectedModule = null }
             )
         } else if (module == "Files") FilesVaultScreen(onBack = { selectedModule = null })
