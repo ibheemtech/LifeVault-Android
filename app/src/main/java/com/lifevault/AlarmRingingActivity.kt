@@ -96,8 +96,7 @@ class AlarmRingingActivity : Activity() {
         }
         root.addView(label, match())
         val snooze = makeButton("SNOOZE  ·  5 MINUTES", Color.rgb(74, 105, 178), Color.WHITE)
-        snooze.setOnClickListener {\n            LifeVaultAlarm.scheduleAfterDelay(this, alarmId, alarmLabel, 5 * 60 * 1000L)\n            stopCurrentAlarm()\n            finish()\n        }
-        root.addView(snooze, buttonParams())
+        snooze.setOnClickListener {\n            LifeVaultAlarm.scheduleAfterDelay(this, alarmId, alarmLabel, 5 * 60 * 1000L)\n            stopCurrentAlarm()\n            finish()\n        }\n        root.addView(snooze, buttonParams())
         val changeTime = makeButton("CHANGE ALARM TIME", Color.rgb(28, 43, 68), Color.rgb(190, 207, 244))
         changeTime.setOnClickListener {
             val now = java.util.Calendar.getInstance()
