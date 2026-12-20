@@ -15,6 +15,10 @@
         android:label="LifeVault"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <service android:name=".LifeVaultAutofillService" android:label="LifeVault" android:permission="android.permission.BIND_AUTOFILL_SERVICE" android:exported="true">
+            <intent-filter><action android:name="android.service.autofill.AutofillService" /></intent-filter>
+            <meta-data android:name="android.autofill" android:resource="@xml/lifevault_autofill_service" />
+        </service>
         <receiver android:name=".LifeVaultAlarmReceiver" android:enabled="true" android:exported="false" />
         <receiver android:name=".LifeVaultAlarmActionReceiver" android:enabled="true" android:exported="false" />
         <receiver android:name=".LifeVaultAlarmBootReceiver" android:enabled="true" android:exported="true">
