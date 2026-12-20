@@ -73,6 +73,8 @@ private fun LifeVaultApp() {
             FilesVaultScreen(onBack = { selectedModule = null })
         } else if (module == "Alarms") {
             AlarmScreen(onBack = { selectedModule = null })
+        } else if (module == "Diary") {
+            DiaryScreen(onBack = { selectedModule = null })
         } else if (module == "Notes") {
             NotesScreen(onBack = { selectedModule = null })
         } else if (module == "Scanner") {
@@ -230,6 +232,7 @@ private fun Dashboard(
         VaultModule("Files", "Private documents", Icons.Rounded.Folder),
         VaultModule("Passwords", "Secure credentials", Icons.Rounded.Lock),
         VaultModule("Notes", "Private thoughts", Icons.Rounded.Description),
+        VaultModule("Diary", "Your life story", Icons.Rounded.MenuBook),
         VaultModule("Finance", "Personal records", Icons.Rounded.AccountBalanceWallet),
         VaultModule("Camera", "Private captures", Icons.Rounded.PhotoCamera),
         VaultModule("Recorder", "Voice recordings", Icons.Rounded.Mic),
