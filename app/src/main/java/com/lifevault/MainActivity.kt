@@ -3,6 +3,11 @@ package com.lifevault
 import android.os.Bundle
 import android.content.ComponentName
 import android.content.pm.PackageManager
+import android.view.WindowManager
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -30,11 +35,36 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import com.lifevault.security.EncryptedFileStore
+import com.lifevault.security.VaultSessionSecurity
+import com.lifevault.security.VaultLoginSession
 import com.lifevault.security.VaultFileInfo
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
+    var appBackgroundCallback: (() -> Unit)? = null
+
+    fun promptBiometric(onSuccess: () -> Unit) {
+        val prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this),
+            object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    onSuccess()
+                }
+            })
+        val info = BiometricPrompt.PromptInfo.Builder()
+            .setTitle("Unlock LifeVault")
+            .setSubtitle("Verify your identity to access your private space.")
+            .setNegativeButtonText("Use PIN instead")
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK)
+            .build()
+        prompt.authenticate(info)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) appBackgroundCallback?.invoke()
+    }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent { LifeVaultApp() }
     }
 
@@ -57,8 +87,30 @@ private data class VaultSearchMatch(val module: String, val title: String, val d
 private fun LifeVaultApp() {
     val activityContext = LocalContext.current
     val preferences = remember { activityContext.getSharedPreferences("lifevault_appearance", 0) }
-    var token by remember { mutableStateOf<String?>(null) }
-    var accountEmail by remember { mutableStateOf("") }
+    var savedSession by remember { mutableStateOf(VaultSessionSecurity.loadSession(activityContext)) }
+    var unlockedToken by remember { mutableStateOf<String?>(null) }
+    var accountEmail by remember { mutableStateOf(savedSession?.email.orEmpty()) }
+    var pinSetupRequired by remember { mutableStateOf(savedSession != null && !VaultSessionSecurity.hasPin(activityContext)) }
+    var lockRemaining by remember { mutableLongStateOf(VaultSessionSecurity.remainingLockMillis(activityContext)) }
+    val biometricAvailable = remember {
+        BiometricManager.from(activityContext).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS
+    }
+    val appScope = rememberCoroutineScope()
+    SideEffect {
+        (activityContext as? MainActivity)?.appBackgroundCallback = {
+            if (unlockedToken != null) {
+                unlockedToken = null
+                selectedModule = null
+                lockRemaining = VaultSessionSecurity.remainingLockMillis(activityContext)
+            }
+        }
+    }
+    LaunchedEffect(lockRemaining) {
+        while (lockRemaining > 0) {
+            kotlinx.coroutines.delay(1000)
+            lockRemaining = VaultSessionSecurity.remainingLockMillis(activityContext)
+        }
+    }
     var darkMode by remember { mutableStateOf(preferences.getBoolean("dark_mode", true)) }
     var selectedModule by remember { mutableStateOf<String?>(null) }
     var backgroundStyle by remember { mutableStateOf(preferences.getString("background_style", "Midnight") ?: "Midnight") }
@@ -79,16 +131,64 @@ private fun LifeVaultApp() {
 
     MaterialTheme(colorScheme = if (darkMode) darkColorScheme() else lightColorScheme()) {
         Surface(Modifier.fillMaxSize(), color = background) {
-            if (token == null) {
+            if (savedSession == null) {
                 AuthScreen(
                     darkMode, { darkMode = it; preferences.edit().putBoolean("dark_mode", it).apply() }, foreground, muted, surface,
-                    onSignedIn = { email, accessToken -> accountEmail = email; token = accessToken }
+                    onSignedIn = { email, accessToken ->
+                        VaultSessionSecurity.saveSession(activityContext, email, accessToken)
+                        savedSession = VaultLoginSession(email, accessToken)
+                        accountEmail = email
+                        pinSetupRequired = !VaultSessionSecurity.hasPin(activityContext)
+                    }
+                )
+            } else if (unlockedToken == null) {
+                PinSecurityScreen(
+                    setup = pinSetupRequired,
+                    biometricAvailable = biometricAvailable,
+                    biometricEnabled = VaultSessionSecurity.biometricEnabled(activityContext),
+                    remainingLockMillis = lockRemaining,
+                    configuredPinLength = VaultSessionSecurity.pinLength(activityContext),
+                    onPinCreated = { pin, enableBiometric ->
+                        VaultSessionSecurity.setPin(activityContext, pin)
+                        VaultSessionSecurity.setBiometricEnabled(activityContext, enableBiometric)
+                        pinSetupRequired = false
+                        unlockedToken = savedSession?.token
+                    },
+                    onPinVerified = { pin ->
+                        val valid = runCatching { VaultSessionSecurity.verifyPin(activityContext, pin) }.getOrDefault(false)
+                        if (valid) {
+                            unlockedToken = savedSession?.token
+                            lockRemaining = 0L
+                        } else lockRemaining = VaultSessionSecurity.remainingLockMillis(activityContext)
+                        valid
+                    },
+                    onBiometric = {
+                        (activityContext as? MainActivity)?.promptBiometric {
+                            unlockedToken = savedSession?.token
+                        }
+                    },
+                    onLogout = {
+                        VaultSessionSecurity.clearSession(activityContext)
+                        savedSession = null
+                        unlockedToken = null
+                        accountEmail = ""
+                        pinSetupRequired = false
+                    }
                 )
             } else {
                 Dashboard(
                     darkMode, { darkMode = it }, foreground, muted, surface, accountEmail,
                     onModule = { selectedModule = it },
-                    onLogout = { token = null; accountEmail = ""; selectedModule = null },
+                    onLogout = {
+                        val oldToken = unlockedToken
+                        VaultSessionSecurity.clearSession(activityContext)
+                        savedSession = null
+                        unlockedToken = null
+                        accountEmail = ""
+                        selectedModule = null
+                        pinSetupRequired = false
+                        if (oldToken != null) appScope.launch { AuthApi.logout(oldToken) }
+                    },
                     backgroundStyle = backgroundStyle,
                     onSettings = { selectedModule = "Settings" }
                 )
