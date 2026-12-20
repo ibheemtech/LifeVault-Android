@@ -29,12 +29,15 @@ class LifeVaultAutofillService : AutofillService() {
             val builder = FillResponse.Builder()
             val credentials = runBlocking { EncryptedPasswordStore.list(this@LifeVaultAutofillService) }
             val host = fields.domain.lowercase(Locale.ROOT).removePrefix("www.")
+            val activityPackage = structure.activityComponent?.packageName.orEmpty()
             credentials.filter { credential ->
-                val saved = credential.website.trim().lowercase(Locale.ROOT)
-                    .removePrefix("https://").removePrefix("http://").removePrefix("www.")
+                val rawSaved = credential.website.trim().lowercase(Locale.ROOT)
+                val saved = rawSaved.removePrefix("https://").removePrefix("http://").removePrefix("www.")
                     .substringBefore('/').substringBefore(':')
-                host.isNotBlank() && saved.isNotBlank() &&
+                val webMatch = host.isNotBlank() && saved.isNotBlank() &&
                     (host == saved || host.endsWith(".$saved") || saved.endsWith(".$host"))
+                val appMatch = rawSaved == "app://$activityPackage"
+                webMatch || appMatch
             }.take(5).forEach { credential ->
                 val presentation = RemoteViews(packageName, R.layout.autofill_suggestion).apply {
                     setTextViewText(R.id.autofill_title, credential.title)
