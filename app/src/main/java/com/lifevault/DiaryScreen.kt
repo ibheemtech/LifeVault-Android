@@ -47,6 +47,9 @@ fun DiaryScreen(onBack:()->Unit){
     var body by remember{mutableStateOf("")}
     var photos by remember{mutableStateOf<List<ByteArray>>(emptyList())}
     var voice by remember{mutableStateOf<ByteArray?>(null)}
+    var voicePlayer by remember{mutableStateOf<MediaPlayer?>(null)}
+    var voicePlaybackFile by remember{mutableStateOf<File?>(null)}
+    var voicePlaying by remember{mutableStateOf(false)}
     var recorder by remember{mutableStateOf<MediaRecorder?>(null)}
     var recordingFile by remember{mutableStateOf<File?>(null)}
     var recording by remember{mutableStateOf(false)}
@@ -64,12 +67,13 @@ fun DiaryScreen(onBack:()->Unit){
                 val added=uris.map{uri->withContext(Dispatchers.IO){
                     val bytes=context.contentResolver.openInputStream(uri)?.use{input->
                         val out=ByteArrayOutputStream();val buffer=ByteArray(8192);var total=0
-                        while(true){val n=input.read(buffer);if(n<0)break;total+=n;require(total<=8*1024*1024){"Each picture must be 8 MB or smaller."};out.write(buffer,0,n)}
+                        while(true){val n=input.read(buffer);if(n<0)break;total+=n;require(total<=5*1024*1024){"Each picture must be 5 MB or smaller."};out.write(buffer,0,n)}
                         out.toByteArray()
                     }?:error("Could not read selected picture.")
                     require(bytes.isNotEmpty());bytes
                 }}
                 require(photos.size+added.size<=8){"You can attach up to 8 pictures to one entry."}
+                require((photos+added).sumOf{it.size.toLong()}+(voice?.size?:0).toLong()<=20L*1024*1024){"Keep all pictures and voice notes together under 20 MB per diary entry."}
                 photos=photos+added
                 status="${added.size} picture(s) added to this diary entry."
             }.onFailure{status=it.message?:"Could not add picture."}
@@ -91,14 +95,14 @@ fun DiaryScreen(onBack:()->Unit){
         runCatching{active?.stop()}.onFailure{status="The recording was too short or could not be saved."}
         runCatching{active?.release()}
         if(temp!=null)scope.launch{
-            runCatching{withContext(Dispatchers.IO){require(temp.length() in 1..(25L*1024*1024)){"Voice notes must be 25 MB or smaller."};temp.readBytes()}}
-                .onSuccess{voice=it;status="Voice note attached. It will be encrypted with this diary entry."}
+            runCatching{withContext(Dispatchers.IO){require(temp.length() in 1..(10L*1024*1024)){"Voice notes must be 10 MB or smaller."};temp.readBytes()}}
+                .onSuccess{require(photos.sumOf{photo->photo.size.toLong()}+it.size.toLong()<=20L*1024*1024){"Keep all pictures and voice notes together under 20 MB per diary entry."};voice=it;status="Voice note attached. It will be encrypted with this diary entry."}
                 .onFailure{status=it.message?:"Could not attach voice note."}
             temp.delete();recordingFile=null
         }
     }
     LaunchedEffect(Unit){refresh()}
-    DisposableEffect(Unit){onDispose{runCatching{recorder?.stop()};runCatching{recorder?.release()};recordingFile?.delete()}}
+    DisposableEffect(Unit){onDispose{runCatching{recorder?.stop()};runCatching{recorder?.release()};recordingFile?.delete();runCatching{voicePlayer?.stop()};runCatching{voicePlayer?.release()};voicePlaybackFile?.delete()}}
     Column(Modifier.fillMaxSize().background(Color(0xFF090D18)).padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         Row(verticalAlignment=Alignment.CenterVertically){
             IconButton(onClick=onBack){Icon(Icons.Rounded.ArrowBack,"Back",tint=Color.White)}
@@ -160,7 +164,18 @@ fun DiaryScreen(onBack:()->Unit){
                         }
                         if(voice!=null)Row(verticalAlignment=Alignment.CenterVertically){
                             Icon(Icons.Rounded.AudioFile,null,tint=Color(0xFF9EAEFF))
-                            Text("Voice note attached (${voice!!.size/1024} KB)",color=Color(0xFFA6B2C8),modifier=Modifier.weight(1f))
+                            Text("Voice note (${voice!!.size/1024} KB)",color=Color(0xFFA6B2C8),modifier=Modifier.weight(1f))
+                            IconButton(onClick={
+                                if(voicePlaying){runCatching{voicePlayer?.stop()};runCatching{voicePlayer?.release()};voicePlayer=null;voicePlaybackFile?.delete();voicePlaybackFile=null;voicePlaying=false}
+                                else scope.launch{
+                                    runCatching{
+                                        val temp=withContext(Dispatchers.IO){File(context.cacheDir,"diary_preview_${System.currentTimeMillis()}.m4a").apply{writeBytes(voice!!)}}
+                                        voicePlaybackFile=temp
+                                        val mp=MediaPlayer().apply{setDataSource(temp.absolutePath);prepare();start();setOnCompletionListener{runCatching{it.release()};voicePlayer=null;temp.delete();voicePlaybackFile=null;voicePlaying=false}}
+                                        voicePlayer=mp;voicePlaying=true
+                                    }.onFailure{status=it.message?:"Could not play voice note."}
+                                }
+                            }){Icon(if(voicePlaying)Icons.Rounded.Stop else Icons.Rounded.PlayArrow,if(voicePlaying)"Stop voice note" else "Play voice note",tint=Color(0xFFB9C7FF))}
                             TextButton(onClick={voice=null}){Text("Remove")}
                         }
                     }
