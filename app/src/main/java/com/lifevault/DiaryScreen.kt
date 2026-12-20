@@ -95,9 +95,18 @@ fun DiaryScreen(onBack:()->Unit){
         runCatching{active?.stop()}.onFailure{status="The recording was too short or could not be saved."}
         runCatching{active?.release()}
         if(temp!=null)scope.launch{
-            runCatching{withContext(Dispatchers.IO){require(temp.length() in 1..(10L*1024*1024)){"Voice notes must be 10 MB or smaller."};temp.readBytes()}}
-                .onSuccess{require(photos.sumOf{photo->photo.size.toLong()}+it.size.toLong()<=20L*1024*1024){"Keep all pictures and voice notes together under 20 MB per diary entry."};voice=it;status="Voice note attached. It will be encrypted with this diary entry."}
-                .onFailure{status=it.message?:"Could not attach voice note."}
+            runCatching{withContext(Dispatchers.IO){
+                require(temp.exists() && temp.length() in 1..(10L*1024*1024)){"Voice notes must be 10 MB or smaller."}
+                temp.readBytes()
+            }}.mapCatching{bytes->
+                require(photos.sumOf{photo->photo.size.toLong()}+bytes.size.toLong()<=20L*1024*1024){"Keep all pictures and voice notes together under 20 MB per diary entry."}
+                bytes
+            }.onSuccess{bytes->
+                voice=bytes
+                status="Voice note attached. It will be encrypted with this diary entry."
+            }.onFailure{error->
+                status=error.message?:"Could not attach voice note."
+            }
             temp.delete();recordingFile=null
         }
     }
