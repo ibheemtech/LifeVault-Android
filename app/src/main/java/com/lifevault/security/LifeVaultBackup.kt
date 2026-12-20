@@ -112,7 +112,7 @@ object LifeVaultBackup {
                 val path = input.readUTF()
                 validatePath(path)
                 val size = input.readInt()
-                require(size in 0..MAX_BACKUP_BYTES && size <= input.available()) { "Invalid backup item." }
+                require(size >= 0 && size.toLong() <= MAX_BACKUP_BYTES && size <= input.available()) { "Invalid backup item." }
                 decoded += path to ByteArray(size).also(input::readFully)
             }
             require(input.available() == 0) { "Backup contains unexpected data." }
