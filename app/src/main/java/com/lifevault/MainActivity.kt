@@ -1,6 +1,8 @@
 package com.lifevault
 
 import android.os.Bundle
+import android.content.ComponentName
+import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -35,6 +37,17 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent { LifeVaultApp() }
     }
+
+    fun applyLauncherIcon(alias: String) {
+        val aliases = mapOf("blue" to ".LauncherBlue", "light" to ".LauncherLight", "gold" to ".LauncherGold", "green" to ".LauncherGreen", "purple" to ".LauncherPurple")
+        aliases.forEach { (key, className) ->
+            packageManager.setComponentEnabledSetting(
+                ComponentName(this, packageName + className),
+                if (key == alias) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+                PackageManager.DONT_KILL_APP
+            )
+        }
+    }
 }
 
 private data class VaultModule(val title: String, val subtitle: String, val icon: ImageVector)
@@ -46,8 +59,19 @@ private fun LifeVaultApp() {
     var accountEmail by remember { mutableStateOf("") }
     var darkMode by remember { mutableStateOf(true) }
     var selectedModule by remember { mutableStateOf<String?>(null) }
+    var backgroundStyle by remember { mutableStateOf("Midnight") }
+    var selectedIcon by remember { mutableStateOf("blue") }
+    val activityContext = LocalContext.current
+    var splashEnabled by remember { mutableStateOf(true) }
+    var showSplash by remember { mutableStateOf(true) }
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(if (splashEnabled) 1900 else 350); showSplash = false }
 
-    val background = if (darkMode) Color(0xFF090D18) else Color(0xFFF2F5FB)
+    val background = when (backgroundStyle) {
+        "Aurora" -> Color(0xFF071B26)
+        "Sunset" -> Color(0xFF241326)
+        "Forest" -> Color(0xFF0B211B)
+        else -> if (darkMode) Color(0xFF090D18) else Color(0xFFF2F5FB)
+    }
     val surface = if (darkMode) Color(0xFF151D2E) else Color.White
     val foreground = if (darkMode) Color(0xFFF4F7FF) else Color(0xFF172033)
     val muted = if (darkMode) Color(0xFFA6B2C8) else Color(0xFF65718A)
@@ -63,13 +87,28 @@ private fun LifeVaultApp() {
                 Dashboard(
                     darkMode, { darkMode = it }, foreground, muted, surface, accountEmail,
                     onModule = { selectedModule = it },
-                    onLogout = { token = null; accountEmail = ""; selectedModule = null }
+                    onLogout = { token = null; accountEmail = ""; selectedModule = null },
+                    backgroundStyle = backgroundStyle,
+                    onSettings = { selectedModule = "Settings" }
                 )
             }
         }
+        if (showSplash) LifeVaultSplash()
     }
     selectedModule?.let { module ->
-        if (module == "Files") {
+        if (module == "Settings") {
+            SettingsScreen(
+                darkMode = darkMode,
+                onTheme = { darkMode = it },
+                backgroundStyle = backgroundStyle,
+                onBackground = { backgroundStyle = it },
+                selectedIcon = selectedIcon,
+                onIcon = { selectedIcon = it; (activityContext as? MainActivity)?.applyLauncherIcon(it) },
+                splashEnabled = splashEnabled,
+                onSplash = { splashEnabled = it },
+                onBack = { selectedModule = null }
+            )
+        } else if (module == "Files") {
             FilesVaultScreen(onBack = { selectedModule = null })
         } else if (module == "Alarms") {
             AlarmScreen(onBack = { selectedModule = null })
@@ -197,7 +236,9 @@ private fun Dashboard(
     surface: Color,
     email: String,
     onModule: (String) -> Unit,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    backgroundStyle: String,
+    onSettings: () -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
     val context = LocalContext.current
@@ -247,7 +288,7 @@ private fun Dashboard(
         VaultModule("AI Assistant", "Your private personal AI", Icons.Rounded.AutoAwesome)
     )
     Scaffold(
-        containerColor = if (darkMode) Color(0xFF090D18) else Color(0xFFF2F5FB),
+        containerColor = when (backgroundStyle) { "Aurora" -> Color(0xFF071B26); "Sunset" -> Color(0xFF241326); "Forest" -> Color(0xFF0B211B); else -> if (darkMode) Color(0xFF090D18) else Color(0xFFF2F5FB) },
         topBar = {
             TopAppBar(
                 title = {
@@ -257,6 +298,7 @@ private fun Dashboard(
                     }
                 },
                 actions = {
+                    IconButton(onClick = onSettings) { Icon(Icons.Rounded.Settings, "Settings", tint = muted) }
                     Switch(checked = darkMode, onCheckedChange = onTheme)
                     IconButton(onClick = onLogout) { Icon(Icons.Rounded.Logout, "Sign out", tint = muted) }
                 }
