@@ -55,12 +55,21 @@ object LifeVaultAlarm {
             context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && manager.canScheduleExactAlarms()) {
-                manager.setAlarmClock(AlarmManager.AlarmClockInfo(atMillis, pending), pending)
-            } else {
-                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && manager.canScheduleExactAlarms() -> {
+                    manager.setAlarmClock(AlarmManager.AlarmClockInfo(atMillis, pending), pending)
+                }
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> {
+                    // Android 11 and earlier allow exact idle alarms without the Android 12 special access.
+                    manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
+                }
+                else -> {
+                    // Android 12+ requires the user to grant exact-alarm access in system settings.
+                    manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
+                }
             }
         } catch (_: SecurityException) {
+            // Keep a fallback alert scheduled if exact-alarm access is revoked between the check and call.
             manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
         }
     }
