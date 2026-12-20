@@ -117,7 +117,7 @@ fun SettingsScreen(
                 Switch(checked = splashEnabled, onCheckedChange = onSplash)
             }
         }
-        Text("Settings are currently kept for this app session. Persistent preferences will be added before the release build.", color = muted, style = MaterialTheme.typography.labelSmall)
+        Text("Your appearance, icon choice and welcome-animation preference are saved on this device.", color = muted, style = MaterialTheme.typography.labelSmall)
         Spacer(Modifier.height(12.dp))
     }
 }
