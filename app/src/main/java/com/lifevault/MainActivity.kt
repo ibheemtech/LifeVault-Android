@@ -55,16 +55,17 @@ private data class VaultSearchMatch(val module: String, val title: String, val d
 
 @Composable
 private fun LifeVaultApp() {
+    val activityContext = LocalContext.current
+    val preferences = remember { activityContext.getSharedPreferences("lifevault_appearance", 0) }
     var token by remember { mutableStateOf<String?>(null) }
     var accountEmail by remember { mutableStateOf("") }
-    var darkMode by remember { mutableStateOf(true) }
+    var darkMode by remember { mutableStateOf(preferences.getBoolean("dark_mode", true)) }
     var selectedModule by remember { mutableStateOf<String?>(null) }
-    var backgroundStyle by remember { mutableStateOf("Midnight") }
-    var selectedIcon by remember { mutableStateOf("blue") }
-    val activityContext = LocalContext.current
-    var splashEnabled by remember { mutableStateOf(true) }
-    var showSplash by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) { kotlinx.coroutines.delay(if (splashEnabled) 1900 else 350); showSplash = false }
+    var backgroundStyle by remember { mutableStateOf(preferences.getString("background_style", "Midnight") ?: "Midnight") }
+    var selectedIcon by remember { mutableStateOf(preferences.getString("launcher_icon", "blue") ?: "blue") }
+    var splashEnabled by remember { mutableStateOf(preferences.getBoolean("splash_enabled", true)) }
+    var showSplash by remember { mutableStateOf(splashEnabled) }
+    LaunchedEffect(Unit) { if (splashEnabled) { kotlinx.coroutines.delay(1900); showSplash = false } }
 
     val background = when (backgroundStyle) {
         "Aurora" -> Color(0xFF071B26)
@@ -80,7 +81,7 @@ private fun LifeVaultApp() {
         Surface(Modifier.fillMaxSize(), color = background) {
             if (token == null) {
                 AuthScreen(
-                    darkMode, { darkMode = it }, foreground, muted, surface,
+                    darkMode, { darkMode = it; preferences.edit().putBoolean("dark_mode", it).apply() }, foreground, muted, surface,
                     onSignedIn = { email, accessToken -> accountEmail = email; token = accessToken }
                 )
             } else {
@@ -99,13 +100,13 @@ private fun LifeVaultApp() {
         if (module == "Settings") {
             SettingsScreen(
                 darkMode = darkMode,
-                onTheme = { darkMode = it },
+                onTheme = { darkMode = it; preferences.edit().putBoolean("dark_mode", it).apply() },
                 backgroundStyle = backgroundStyle,
-                onBackground = { backgroundStyle = it },
+                onBackground = { backgroundStyle = it; preferences.edit().putString("background_style", it).apply() },
                 selectedIcon = selectedIcon,
-                onIcon = { selectedIcon = it; (activityContext as? MainActivity)?.applyLauncherIcon(it) },
+                onIcon = { selectedIcon = it; preferences.edit().putString("launcher_icon", it).apply(); (activityContext as? MainActivity)?.applyLauncherIcon(it) },
                 splashEnabled = splashEnabled,
-                onSplash = { splashEnabled = it },
+                onSplash = { splashEnabled = it; preferences.edit().putBoolean("splash_enabled", it).apply() },
                 onBack = { selectedModule = null }
             )
         } else if (module == "Files") {
