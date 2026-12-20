@@ -43,6 +43,7 @@ fun DiaryScreen(onBack:()->Unit){
     val scope= rememberCoroutineScope()
     var entries by remember{mutableStateOf<List<DiaryEntry>>(emptyList())}
     var editingId by remember{mutableStateOf<String?>(null)}
+    var editorOpen by remember{mutableStateOf(false)}
     var title by remember{mutableStateOf("")}
     var body by remember{mutableStateOf("")}
     var photos by remember{mutableStateOf<List<ByteArray>>(emptyList())}
@@ -58,8 +59,8 @@ fun DiaryScreen(onBack:()->Unit){
     val dateFormat=remember{SimpleDateFormat("EEEE, d MMMM yyyy • h:mm a",Locale.getDefault())}
 
     fun refresh(){scope.launch{runCatching{EncryptedDiaryStore.list(context)}.onSuccess{entries=it}.onFailure{status=it.message?:"Could not load diary."}}}
-    fun newEntry(){editingId=null;title="";body="";photos=emptyList();voice=null}
-    fun openEntry(id:String){scope.launch{busy=true;runCatching{EncryptedDiaryStore.load(context,id)}.onSuccess{content->editingId=id;title=content.entry.title;body=content.entry.body;photos=content.photos;voice=content.voiceNote}.onFailure{status=it.message?:"Could not open entry."};busy=false}}
+    fun newEntry(){editingId=null;title="";body="";photos=emptyList();voice=null;editorOpen=true}
+    fun openEntry(id:String){scope.launch{busy=true;runCatching{EncryptedDiaryStore.load(context,id)}.onSuccess{content->editingId=id;title=content.entry.title;body=content.entry.body;photos=content.photos;voice=content.voiceNote;editorOpen=true}.onFailure{status=it.message?:"Could not open entry."};busy=false}}
     val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()){uris->
         if(uris.isNotEmpty())scope.launch{
             busy=true
@@ -118,7 +119,7 @@ fun DiaryScreen(onBack:()->Unit){
             Column(Modifier.weight(1f)){Text("My Diary",color=Color.White,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Text("Your life story, one day at a time",color=Color(0xFFA6B2C8),style=MaterialTheme.typography.labelSmall)}
             IconButton(onClick={newEntry()}){Icon(Icons.Rounded.EditNote,"New diary entry",tint=Color(0xFFB9C7FF))}
         }
-        if(editingId==null){
+        if(!editorOpen){
             Card(shape=RoundedCornerShape(22.dp),colors=CardDefaults.cardColors(containerColor=Color(0xFF151D2E))){
                 Column(Modifier.fillMaxWidth().padding(17.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
                     Text("A place for your memories",color=Color.White,fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.titleMedium)
@@ -146,7 +147,7 @@ fun DiaryScreen(onBack:()->Unit){
             }
         }else{
             Row(verticalAlignment=Alignment.CenterVertically){
-                TextButton(onClick={editingId=null;refresh()}){Text("Cancel")}
+                TextButton(onClick={editorOpen=false;editingId=null;refresh()}){Text("Cancel")}
                 Spacer(Modifier.weight(1f))
                 Text("Diary entry",color=Color(0xFFA6B2C8),style=MaterialTheme.typography.labelMedium)
             }
@@ -193,14 +194,14 @@ fun DiaryScreen(onBack:()->Unit){
             }
             Button(onClick={
                 scope.launch{busy=true;runCatching{EncryptedDiaryStore.save(context,editingId,title,body,photos,voice)}
-                    .onSuccess{status="Diary entry saved securely.";editingId=null;refresh()}
+                    .onSuccess{status="Diary entry saved securely.";editorOpen=false;editingId=null;refresh()}
                     .onFailure{status=it.message?:"Could not save diary entry."};busy=false}
             },enabled=!busy&&!recording&&title.isNotBlank(),modifier=Modifier.fillMaxWidth()){
                 Icon(Icons.Rounded.Lock,null);Spacer(Modifier.width(7.dp));Text(if(busy)"Saving…" else "Save diary entry")
             }
             if(editingId!=null)TextButton(onClick={
                 val id=editingId!!
-                scope.launch{runCatching{EncryptedDiaryStore.delete(context,id)}.onSuccess{editingId=null;refresh();status="Diary entry deleted."}.onFailure{status=it.message?:"Could not delete entry."}}
+                scope.launch{runCatching{EncryptedDiaryStore.delete(context,id)}.onSuccess{editorOpen=false;editingId=null;refresh();status="Diary entry deleted."}.onFailure{status=it.message?:"Could not delete entry."}}
             }){Text("Delete this entry",color=Color(0xFFFF9B9B))}
         }
         Text(status,color=Color(0xFF8996AE),style=MaterialTheme.typography.labelSmall)
