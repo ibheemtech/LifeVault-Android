@@ -1,6 +1,9 @@
 package com.lifevault
 
 import android.app.AlarmManager
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -10,33 +13,24 @@ import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import java.util.Calendar
 
 object LifeVaultAlarm {
     private const val PREFS = "lifevault_alarms"
-    private const val CHANNEL = "lifevault_alarm_channel_v2"
+    const val CHANNEL = "lifevault_alarm_channel_v3"
     const val EXTRA_LABEL = "alarm_label"
     const val EXTRA_ID = "alarm_id"
+    const val ACTION_STOP = "com.lifevault.alarm.STOP"
+    const val ACTION_SNOOZE = "com.lifevault.alarm.SNOOZE"
 
     fun saveAndSchedule(context: Context, id: Int, hour: Int, minute: Int, label: String) {
-        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        prefs.edit().putInt("hour_$id", hour).putInt("minute_$id", minute)
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putInt("hour_$id", hour).putInt("minute_$id", minute)
             .putString("label_$id", label).putBoolean("enabled_$id", true).apply()
         schedule(context, id, hour, minute, label)
     }
 
     fun schedule(context: Context, id: Int, hour: Int, minute: Int, label: String) {
-        val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val intent = Intent(context, LifeVaultAlarmReceiver::class.java).apply {
-            putExtra(EXTRA_ID, id)
-            putExtra(EXTRA_LABEL, label)
-        }
-        val pending = PendingIntent.getBroadcast(
-            context, id, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
         val next = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, hour)
             set(Calendar.MINUTE, minute)
@@ -44,26 +38,60 @@ object LifeVaultAlarm {
             set(Calendar.MILLISECOND, 0)
             if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
         }
+        scheduleAt(context, id, label, next.timeInMillis)
+    }
+
+    fun scheduleAfterDelay(context: Context, id: Int, label: String, delayMillis: Long) {
+        scheduleAt(context, id, label, System.currentTimeMillis() + delayMillis)
+    }
+
+    private fun scheduleAt(context: Context, id: Int, label: String, atMillis: Long) {
+        val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val intent = Intent(context, LifeVaultAlarmReceiver::class.java).apply {
+            putExtra(EXTRA_ID, id)
+            putExtra(EXTRA_LABEL, label)
+        }
+        val pending = PendingIntent.getBroadcast(
+            context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && manager.canScheduleExactAlarms()) {
-                manager.setAlarmClock(AlarmManager.AlarmClockInfo(next.timeInMillis, pending), pending)
-            } else {
-                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.timeInMillis, pending)
+            when {
+                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && manager.canScheduleExactAlarms() -> {
+                    manager.setAlarmClock(AlarmManager.AlarmClockInfo(atMillis, pending), pending)
+                }
+                Build.VERSION.SDK_INT < Build.VERSION_CODES.S -> {
+                    // Android 11 and earlier allow exact idle alarms without the Android 12 special access.
+                    manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
+                }
+                else -> {
+                    // Android 12+ requires the user to grant exact-alarm access in system settings.
+                    manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
+                }
             }
         } catch (_: SecurityException) {
-            manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.timeInMillis, pending)
+            // Keep a fallback alert scheduled if exact-alarm access is revoked between the check and call.
+            manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, atMillis, pending)
         }
     }
+
+    fun setSound(context: Context, id: Int, uri: String?) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("sound_$id", uri).apply()
+    }
+
+    fun soundUri(context: Context, id: Int): android.net.Uri? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("sound_$id", null)?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
 
     fun cancel(context: Context, id: Int) {
         val intent = Intent(context, LifeVaultAlarmReceiver::class.java)
         val pending = PendingIntent.getBroadcast(
-            context, id, intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(pending)
+        stopRinging(context, id)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .remove("hour_$id").remove("minute_$id").remove("label_$id").remove("enabled_$id").apply()
+            .remove("hour_$id").remove("minute_$id").remove("label_$id").remove("enabled_$id").remove("sound_$id").apply()
     }
 
     fun load(context: Context): List<SavedAlarm> {
@@ -71,41 +99,62 @@ object LifeVaultAlarm {
         return prefs.all.keys.filter { it.startsWith("hour_") }.mapNotNull { key ->
             val id = key.removePrefix("hour_").toIntOrNull() ?: return@mapNotNull null
             if (!prefs.getBoolean("enabled_$id", false)) return@mapNotNull null
-            SavedAlarm(id, prefs.getInt("hour_$id", 7), prefs.getInt("minute_$id", 0), prefs.getString("label_$id", "LifeVault alarm") ?: "LifeVault alarm")
+            SavedAlarm(id, prefs.getInt("hour_$id", 7), prefs.getInt("minute_$id", 0),
+                prefs.getString("label_$id", "LifeVault alarm") ?: "LifeVault alarm")
         }.sortedWith(compareBy<SavedAlarm> { it.hour }.thenBy { it.minute })
+    }
+
+    fun stopRinging(context: Context, id: Int) {
+        context.sendBroadcast(Intent(context, LifeVaultAlarmActionReceiver::class.java).apply {
+            action = ACTION_STOP
+            putExtra(EXTRA_ID, id)
+        })
+        NotificationManagerCompat.from(context).cancel(id)
     }
 
     fun createChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            val attributes = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ALARM)
-                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                .build()
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             val channel = NotificationChannel(CHANNEL, "LifeVault ringing alarms", NotificationManager.IMPORTANCE_HIGH).apply {
-                description = "Audible alarm alerts for alarms scheduled in LifeVault"
-                setSound(sound, attributes)
+                description = "Persistent controls for alarms currently ringing"
+                setSound(null, null)
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 700, 350, 700, 350, 1000)
-                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
             }
-            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
+            manager.createNotificationChannel(channel)
         }
     }
 
-    fun notify(context: Context, id: Int, label: String) {
+    fun ringingNotification(context: Context, id: Int, label: String): Notification {
         createChannel(context)
-        val notification = NotificationCompat.Builder(context, CHANNEL)
+        val openIntent = PendingIntent.getActivity(
+            context, id, Intent(context, AlarmRingingActivity::class.java).apply {
+                putExtra(EXTRA_ID, id); putExtra(EXTRA_LABEL, label)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        fun actionIntent(action: String, request: Int) = PendingIntent.getBroadcast(
+            context, request, Intent(context, LifeVaultAlarmActionReceiver::class.java).apply {
+                this.action = action
+                putExtra(EXTRA_ID, id)
+                putExtra(EXTRA_LABEL, label)
+            }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(label.ifBlank { "LifeVault alarm" })
-            .setContentText("Your scheduled alarm is due.")
-            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setContentText("Alarm is ringing")
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setAutoCancel(true)
-            .setVibrate(longArrayOf(0, 700, 350, 700, 350, 1000))
+            .setOngoing(true)
+            .setAutoCancel(false)
+            .setContentIntent(openIntent)
+            .setFullScreenIntent(openIntent, true)
+            .addAction(android.R.drawable.ic_media_pause, "Snooze 5 min", actionIntent(ACTION_SNOOZE, id + 100000))
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Stop", actionIntent(ACTION_STOP, id + 200000))
             .build()
-        try { NotificationManagerCompat.from(context).notify(id, notification) } catch (_: SecurityException) { }
     }
 }
 
@@ -115,6 +164,47 @@ class LifeVaultAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getIntExtra(LifeVaultAlarm.EXTRA_ID, 0)
         val label = intent.getStringExtra(LifeVaultAlarm.EXTRA_LABEL) ?: "LifeVault alarm"
-        LifeVaultAlarm.notify(context, id, label)
+        try {
+            androidx.core.content.ContextCompat.startForegroundService(
+                context, Intent(context, LifeVaultAlarmRingingService::class.java).apply {
+                    putExtra(LifeVaultAlarm.EXTRA_ID, id)
+                    putExtra(LifeVaultAlarm.EXTRA_LABEL, label)
+                }
+            )
+        } catch (_: Exception) {
+            // If the device blocks foreground-service launch, retain a visible alarm alert.
+            try { NotificationManagerCompat.from(context).notify(id, LifeVaultAlarm.ringingNotification(context, id, label)) }
+            catch (_: SecurityException) { }
+        }
+    }
+}
+
+class LifeVaultAlarmActionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val id = intent.getIntExtra(LifeVaultAlarm.EXTRA_ID, 0)
+        when (intent.action) {
+            LifeVaultAlarm.ACTION_STOP -> {
+                context.stopService(Intent(context, LifeVaultAlarmRingingService::class.java))
+                NotificationManagerCompat.from(context).cancel(id)
+            }
+            LifeVaultAlarm.ACTION_SNOOZE -> {
+                val label = intent.getStringExtra(LifeVaultAlarm.EXTRA_LABEL) ?: "LifeVault alarm"
+                context.stopService(Intent(context, LifeVaultAlarmRingingService::class.java))
+                NotificationManagerCompat.from(context).cancel(id)
+                LifeVaultAlarm.scheduleAfterDelay(context, id, label, 5 * 60 * 1000L)
+            }
+        }
+    }
+}
+
+class LifeVaultAlarmBootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED ||
+            intent.action == Intent.ACTION_TIME_CHANGED ||
+            intent.action == Intent.ACTION_TIMEZONE_CHANGED) {
+            LifeVaultAlarm.load(context).forEach {
+                LifeVaultAlarm.schedule(context, it.id, it.hour, it.minute, it.label)
+            }
+        }
     }
 }

@@ -200,14 +200,32 @@ fun VoiceRecorderScreen(onBack: () -> Unit) {
                                     runCatching {
                                         val file = EncryptedRecordingStore.decryptToCache(context, item.id)
                                         playbackFile = file
-                                        val media = MediaPlayer().apply {
-                                            setDataSource(file.absolutePath)
-                                            prepare()
-                                            setOnCompletionListener { stopPlayback() }
-                                            start()
+                                        val media = MediaPlayer()
+                                        try {
+                                            media.setAudioAttributes(
+                                                android.media.AudioAttributes.Builder()
+                                                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                                                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH)
+                                                    .build()
+                                            )
+                                            media.setOnCompletionListener { stopPlayback() }
+                                            media.setOnErrorListener { _, what, extra ->
+                                                status = "Playback failed (audio error $what/$extra). The saved recording is still encrypted."
+                                                stopPlayback()
+                                                true
+                                            }
+                                            media.setDataSource(file.absolutePath)
+                                            media.prepare()
+                                            media.start()
+                                            player = media
+                                            playingId = item.id
+                                            status = "Playing saved voice recording."
+                                        } catch (error: Exception) {
+                                            runCatching { media.release() }
+                                            file.delete()
+                                            playbackFile = null
+                                            throw error
                                         }
-                                        player = media
-                                        playingId = item.id
                                     }.onFailure { status = it.message ?: "Could not play recording." }
                                     busy = false
                                 }

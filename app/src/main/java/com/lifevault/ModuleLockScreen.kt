@@ -5,12 +5,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -30,54 +34,65 @@ object ModuleLockStore {
 }
 
 @Composable
-fun ModuleLockGate(
-    module: String,
-    darkMode: Boolean,
-    onVerified: () -> Unit,
-    onBack: () -> Unit
-) {
+fun ModuleLockGate(module: String, darkMode: Boolean, onVerified: () -> Unit, onBack: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var pin by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("Enter your LifeVault PIN to open $module.") }
     var busy by remember { mutableStateOf(false) }
-    Column(
-        Modifier.fillMaxSize().background(if (darkMode) Color(0xFF090D18) else Color(0xFFF2F5FB)).padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = if (darkMode) Color(0xFF151D2E) else Color.White)) {
-            Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Rounded.Lock, null, tint = Color(0xFF8B9CFF), modifier = Modifier.size(34.dp))
-                Text("$module is locked", style = MaterialTheme.typography.titleLarge, color = if (darkMode) Color.White else Color(0xFF172033))
+    val background = if (darkMode) Brush.verticalGradient(listOf(Color(0xFF080D1B), Color(0xFF17264A), Color(0xFF080D1B))) else Brush.verticalGradient(listOf(Color(0xFFF4F7FF), Color(0xFFE7EDFA)))
+    val foreground = if (darkMode) Color.White else Color(0xFF172033)
+    val muted = if (darkMode) Color(0xFFA6B2C8) else Color(0xFF66738D)
+    Box(Modifier.fillMaxSize().background(background).padding(22.dp), contentAlignment = Alignment.Center) {
+        Card(shape = RoundedCornerShape(30.dp), colors = CardDefaults.cardColors(containerColor = if (darkMode) Color(0xFF141E33) else Color.White)) {
+            Column(Modifier.fillMaxWidth().padding(25.dp), verticalArrangement = Arrangement.spacedBy(15.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Surface(shape = RoundedCornerShape(22.dp), color = Color(0xFF293D78)) {
+                    Icon(Icons.Rounded.Security, null, tint = Color.White, modifier = Modifier.padding(17.dp).size(34.dp))
+                }
+                Text("LIFEvault  /  PRIVATE ACCESS", color = Color(0xFF9EAEFF), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                Text("$module is locked", style = MaterialTheme.typography.headlineSmall, color = foreground, fontWeight = FontWeight.Bold)
+                Text("This area is protected by your personal security PIN.", color = muted, style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(
                     value = pin,
                     onValueChange = { pin = it.filter(Char::isDigit).take(AppSecurityStore.pinLength(context)) },
-                    label = { Text("LifeVault PIN") },
+                    label = { Text("Enter security PIN") },
+                    leadingIcon = { Icon(Icons.Rounded.Lock, null) },
                     visualTransformation = PasswordVisualTransformation(),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp)
                 )
                 Button(
                     enabled = !busy && pin.length == AppSecurityStore.pinLength(context),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = RoundedCornerShape(16.dp),
                     onClick = {
                         scope.launch {
                             busy = true
                             val wait = ModuleLockStoreWait.remaining(context)
                             if (wait > 0) status = "Please wait before trying again."
                             else if (withContext(Dispatchers.Default) { AppSecurityStore.verifyPin(context, pin) }) {
-                                ModuleLockStoreWait.reset(context); onVerified()
+                                ModuleLockStoreWait.reset(context)
+                                onVerified()
                             } else {
                                 ModuleLockStoreWait.failed(context)
                                 status = "Incorrect PIN. Try again."
                             }
-                            pin = ""; busy = false
+                            pin = ""
+                            busy = false
                         }
                     }
-                ) { Text(if (busy) "Checking…" else "Unlock module") }
-                Text(status, color = if (darkMode) Color(0xFFA6B2C8) else Color(0xFF65718A), style = MaterialTheme.typography.bodySmall)
+                ) {
+                    if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                    else {
+                        Icon(Icons.Rounded.Fingerprint, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Unlock private area")
+                    }
+                }
+                Text(status, color = muted, style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = onBack) { Text("Go back") }
+                Text("YOUR DATA STAYS IN YOUR VAULT", color = muted, style = MaterialTheme.typography.labelSmall)
             }
         }
     }
