@@ -38,7 +38,7 @@ fun AlarmScreen(onBack: () -> Unit) {
             IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back", tint = Color.White) }
             Column {
                 Text("Alarms", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("Device alarms and reminders", color = Color(0xFFA6B2C8), style = MaterialTheme.typography.labelSmall)
+                Text("Ringing alarms with snooze and stop controls", color = Color(0xFFA6B2C8), style = MaterialTheme.typography.labelSmall)
             }
         }
         Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E))) {
@@ -70,7 +70,7 @@ fun AlarmScreen(onBack: () -> Unit) {
                 }
             }
         }
-        Text("Alarms are one-shot and scheduled using Android's inexact idle-aware alarm API. They may be delivered a little later than the selected minute, and notification permission is required to show the alert.", color = Color(0xFF8996AE), style = MaterialTheme.typography.labelSmall)
+        Text("Alarms are one-shot. When due, LifeVault opens a full-screen alarm with continuous sound and vibration, plus Snooze (5 minutes) and Stop controls. Android notification and full-screen alert permissions, sound settings, and battery restrictions can affect delivery.", color = Color(0xFF8996AE), style = MaterialTheme.typography.labelSmall)
     }
     if (showPicker) {
         val timeState = rememberTimePickerState()
