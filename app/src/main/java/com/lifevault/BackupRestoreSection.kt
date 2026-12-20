@@ -34,7 +34,7 @@ fun BackupRestoreSection() {
                 try {
                     val secret = password.toCharArray()
                     try { LifeVaultBackup.export(context, uri, secret) }
-                    finally { secret.fill('\\u0000') }
+                    finally { secret.fill(0.toChar()) }
                     status = "Encrypted backup exported successfully."
                 } catch (error: Exception) {
                     status = error.message ?: "Backup export failed."
@@ -59,7 +59,7 @@ fun BackupRestoreSection() {
                 try {
                     val secret = password.toCharArray()
                     val count = try { LifeVaultBackup.restore(context, uri, secret) }
-                    finally { secret.fill('\\u0000') }
+                    finally { secret.fill(0.toChar()) }
                     status = "Restore completed. $count backup items were restored. Reopen the affected sections to refresh their contents."
                 } catch (error: Exception) {
                     status = error.message ?: "Backup restore failed."
