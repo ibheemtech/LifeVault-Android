@@ -23,6 +23,12 @@ object AuthApi {
     suspend fun logout(token: String): ApiResult =
         request("/auth/logout", "POST", JSONObject(), token)
 
+    suspend fun changeEmail(token: String, currentPassword: String, newEmail: String): ApiResult =
+        request("/auth/change-email", "POST", JSONObject().put("current_password", currentPassword).put("new_email", newEmail), token)
+
+    suspend fun changePassword(token: String, currentPassword: String, newPassword: String): ApiResult =
+        request("/auth/change-password", "POST", JSONObject().put("current_password", currentPassword).put("new_password", newPassword), token)
+
     private suspend fun request(
         path: String,
         method: String,
