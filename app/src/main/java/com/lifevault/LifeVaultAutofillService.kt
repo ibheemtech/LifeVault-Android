@@ -84,13 +84,29 @@ class LifeVaultAutofillService : AutofillService() {
             val hints = node.autofillHints?.map { it.lowercase(Locale.ROOT) }.orEmpty()
             val hintText = (node.hint ?: "").lowercase(Locale.ROOT)
             val idName = node.idEntry?.lowercase(Locale.ROOT).orEmpty()
-            val inputType = node.inputType
-            val passwordLike = hints.any { it.contains("password") } || hintText.contains("password") ||
-                idName.contains("password") || (inputType and 0x00000080) != 0 ||
-                (inputType and 0x000000e0) == 0x000000e0
-            val usernameLike = hints.any { it.contains("username") || it.contains("email") } ||
-                hintText.contains("username") || hintText.contains("email") ||
-                idName.contains("username") || idName.contains("email")
+            val className = node.className?.lowercase(Locale.ROOT).orEmpty()
+            val html = node.htmlInfo
+            val htmlAttributes = html?.attributes?.associate {
+                it.first.lowercase(Locale.ROOT) to it.second.lowercase(Locale.ROOT)
+            }.orEmpty()
+            val htmlType = htmlAttributes["type"].orEmpty()
+            val htmlName = htmlAttributes["name"].orEmpty()
+            val htmlId = htmlAttributes["id"].orEmpty()
+            val autocomplete = htmlAttributes["autocomplete"].orEmpty()
+            val placeholder = htmlAttributes["placeholder"].orEmpty()
+            val semanticText = listOf(hintText, idName, htmlName, htmlId, placeholder).joinToString(" ")
+            val variation = node.inputType and 0x00000ff0
+            val passwordLike = hints.any { it.contains("password") } ||
+                autocomplete.contains("password") || htmlType == "password" ||
+                semanticText.contains("password") ||
+                variation == 0x80 || variation == 0x90 || variation == 0xe0 || variation == 0xf0
+            val usernameLike = hints.any {
+                it.contains("username") || it.contains("email") || it.contains("user")
+            } || autocomplete.contains("username") || autocomplete.contains("email") ||
+                htmlType == "email" ||
+                semanticText.contains("username") || semanticText.contains("email") ||
+                semanticText.contains("user_id") || semanticText.contains("login") ||
+                variation == 0x20 || variation == 0xd0
             val value = node.autofillValue
             if (passwordLike && node.autofillId != null) {
                 result.passwordId = node.autofillId
@@ -99,7 +115,9 @@ class LifeVaultAutofillService : AutofillService() {
                 result.usernameId = node.autofillId
                 if (value?.isText == true) result.usernameValue = value.textValue?.toString().orEmpty()
             }
-            if (result.domain.isBlank() && !node.webDomain.isNullOrBlank()) result.domain = node.webDomain!!
+            if (result.domain.isBlank() && !node.webDomain.isNullOrBlank()) {
+                result.domain = node.webDomain!!
+            }
             for (i in 0 until node.childCount) visit(node.getChildAt(i))
         }
         for (i in 0 until structure.windowNodeCount) visit(structure.getWindowNodeAt(i).rootViewNode)
