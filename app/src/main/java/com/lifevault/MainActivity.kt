@@ -70,6 +70,8 @@ private fun LifeVaultApp() {
     selectedModule?.let { module ->
         if (module == "Files") {
             FilesVaultScreen(onBack = { selectedModule = null })
+        } else if (module == "Alarms") {
+            AlarmScreen(onBack = { selectedModule = null })
         } else {
             AlertDialog(
                 onDismissRequest = { selectedModule = null },
@@ -187,6 +189,7 @@ private fun Dashboard(
         VaultModule("Camera", "Private captures", Icons.Rounded.PhotoCamera),
         VaultModule("Recorder", "Voice recordings", Icons.Rounded.Mic),
         VaultModule("Calendar", "Plans and reminders", Icons.Rounded.CalendarMonth),
+        VaultModule("Alarms", "Wake-up and reminders", Icons.Rounded.Alarm),
         VaultModule("Scanner", "Scan documents", Icons.Rounded.QrCodeScanner)
     )
     Scaffold(
