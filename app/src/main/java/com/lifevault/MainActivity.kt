@@ -66,6 +66,7 @@ private fun LifeVaultApp() {
     var biometricEnabled by remember { mutableStateOf(preferences.getBoolean("biometric_unlock", false)) }
     var darkMode by remember { mutableStateOf(preferences.getBoolean("dark_mode", true)) }
     var selectedModule by remember { mutableStateOf<String?>(null) }
+    var unlockedModules by remember { mutableStateOf<Set<String>>(emptySet()) }
     var backgroundStyle by remember { mutableStateOf(preferences.getString("background_style", "Midnight") ?: "Midnight") }
     var selectedIcon by remember { mutableStateOf(preferences.getString("launcher_icon", "blue") ?: "blue") }
     var splashEnabled by remember { mutableStateOf(preferences.getBoolean("splash_enabled", true)) }
@@ -123,8 +124,15 @@ private fun LifeVaultApp() {
                     locked = false
                 }
                 locked -> PinUnlockScreen(
-                    darkMode, foreground, muted, surface, biometricEnabled,
+                    darkMode, foreground, muted, surface, biometricEnabled, accountEmail,
                     onUnlocked = { locked = false },
+                    onPinRecovered = { recoveredEmail, recoveredToken, newPin ->
+                        AppSecurityStore.setPin(context, newPin)
+                        AppSecurityStore.saveSession(context, recoveredEmail, recoveredToken)
+                        accountEmail = recoveredEmail
+                        token = recoveredToken
+                        locked = false
+                    },
                     onSignOut = {
                         val savedToken = token
                         AppSecurityStore.clearAll(context)
@@ -168,7 +176,9 @@ private fun LifeVaultApp() {
         }
     }
     selectedModule?.let { module ->
-        if (module == "Settings") {
+        if (ModuleLockStore.isEnabled(context, module) && module !in unlockedModules) {
+            ModuleLockGate(module, darkMode, onVerified = { unlockedModules = unlockedModules + module }, onBack = { selectedModule = null })
+        } else if (module == "Settings") {
             SettingsScreen(
                 darkMode = darkMode,
                 onTheme = { darkMode = it; preferences.edit().putBoolean("dark_mode", it).apply() },
@@ -180,6 +190,8 @@ private fun LifeVaultApp() {
                 onSplash = { splashEnabled = it; preferences.edit().putBoolean("splash_enabled", it).apply() },
                 biometricEnabled = biometricEnabled,
                 onBiometric = { biometricEnabled = it; preferences.edit().putBoolean("biometric_unlock", it).apply() },
+                moduleLocks = ModuleLockStore.modules().associateWith { ModuleLockStore.isEnabled(context, it) },
+                onModuleLock = { name, enabled -> ModuleLockStore.setEnabled(context, name, enabled); unlockedModules = unlockedModules - name },
                 onBack = { selectedModule = null }
             )
         } else if (module == "Files") FilesVaultScreen(onBack = { selectedModule = null })
@@ -237,13 +249,17 @@ private fun PinSetupScreen(darkMode: Boolean, foreground: Color, muted: Color, s
 }
 
 @Composable
-private fun PinUnlockScreen(darkMode: Boolean, foreground: Color, muted: Color, surface: Color, biometricEnabled: Boolean, onUnlocked: () -> Unit, onSignOut: () -> Unit, onBiometric: () -> Boolean) {
+private fun PinUnlockScreen(darkMode: Boolean, foreground: Color, muted: Color, surface: Color, biometricEnabled: Boolean, accountEmail: String, onUnlocked: () -> Unit, onPinRecovered: (String, String, String) -> Unit, onSignOut: () -> Unit, onBiometric: () -> Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pin by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("Enter your LifeVault PIN to unlock.") }
     var busy by remember { mutableStateOf(false) }
     var biometricAvailable by remember { mutableStateOf(false) }
+    var showRecovery by remember { mutableStateOf(false) }
+    var recoveryPassword by remember { mutableStateOf("") }
+    var newPin by remember { mutableStateOf("") }
+    var confirmNewPin by remember { mutableStateOf("") }
     LaunchedEffect(biometricEnabled) {
         val host = context as? androidx.fragment.app.FragmentActivity
         biometricAvailable = biometricEnabled && host != null &&
@@ -270,9 +286,43 @@ private fun PinUnlockScreen(darkMode: Boolean, foreground: Color, muted: Color, 
                     Icon(Icons.Rounded.Fingerprint, null); Spacer(Modifier.width(8.dp)); Text("Use fingerprint / face")
                 }
                 Text(message, color = muted, style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = { showRecovery = true }) { Text("Forgot PIN? Recover with account password") }
                 TextButton(onClick = onSignOut) { Text("Sign out instead") }
             }
         }
+    }
+    if (showRecovery) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) showRecovery = false },
+            title = { Text("Recover your PIN") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text("Verify your LifeVault account password. This contacts the LifeVault API; your existing PIN is not bypassed until the password is accepted.")
+                    OutlinedTextField(value = accountEmail, onValueChange = {}, readOnly = true, label = { Text("Account email") }, singleLine = true)
+                    OutlinedTextField(value = recoveryPassword, onValueChange = { recoveryPassword = it }, label = { Text("Account password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                    OutlinedTextField(value = newPin, onValueChange = { newPin = it.filter(Char::isDigit).take(AppSecurityStore.pinLength(context)) }, label = { Text("New PIN") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                    OutlinedTextField(value = confirmNewPin, onValueChange = { confirmNewPin = it.filter(Char::isDigit).take(AppSecurityStore.pinLength(context)) }, label = { Text("Confirm new PIN") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !busy && recoveryPassword.isNotBlank() && newPin.length == AppSecurityStore.pinLength(context) && newPin == confirmNewPin, onClick = {
+                    scope.launch {
+                        busy = true
+                        message = "Verifying account password…"
+                        val result = AuthApi.login(accountEmail, recoveryPassword)
+                        if (result.success && result.token != null) {
+                            onPinRecovered(accountEmail, result.token, newPin)
+                            showRecovery = false
+                            recoveryPassword = ""; newPin = ""; confirmNewPin = ""
+                        } else {
+                            message = "Recovery failed: " + result.message
+                        }
+                        busy = false
+                    }
+                }) { Text(if (busy) "Verifying…" else "Verify and reset PIN") }
+            },
+            dismissButton = { TextButton(enabled = !busy, onClick = { showRecovery = false; recoveryPassword = ""; newPin = ""; confirmNewPin = "" }) { Text("Cancel") } }
+        )
     }
 }
 @Composable
