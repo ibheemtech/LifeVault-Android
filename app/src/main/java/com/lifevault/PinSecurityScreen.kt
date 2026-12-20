@@ -25,7 +25,7 @@ fun PinSecurityScreen(
     remainingLockMillis: Long,
     configuredPinLength: Int,
     onPinCreated: (String, Boolean) -> Unit,
-    onPinVerified: (String) -> Unit,
+    onPinVerified: (String) -> Boolean,
     onBiometric: () -> Unit,
     onLogout: () -> Unit
 ) {
@@ -72,7 +72,7 @@ fun PinSecurityScreen(
                 pin.length != length -> message = "Your PIN must contain exactly $length digits."
                 pin != confirm -> message = "The PINs do not match."
                 else -> onPinCreated(pin, useBiometric)
-            } else onPinVerified(pin)
+            } else if (!onPinVerified(pin)) message = "Incorrect PIN. Please try again."
         }, enabled = if (setup) pin.length == length && confirm.length == length else pin.length == configuredPinLength && remainingLockMillis <= 0,
             modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(if (setup) "Create secure PIN" else "Unlock LifeVault") }
         if (!setup && remainingLockMillis > 0)
