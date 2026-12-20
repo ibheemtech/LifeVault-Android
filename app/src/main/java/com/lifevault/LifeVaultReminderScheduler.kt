@@ -12,7 +12,7 @@ import androidx.core.app.NotificationManagerCompat
 
 object LifeVaultReminderScheduler {
  private const val CHANNEL="lifevault_calendar_reminders"
- private fun stableId(id:String):Int = id.replace("-","").take(8).toLongOrNull(16)?.toInt() ?: stableId(id)
+ private fun stableId(id:String):Int = id.replace("-","").take(8).toLongOrNull(16)?.toInt() ?: id.hashCode()
  const val EXTRA_ID="reminder_id"
  const val EXTRA_TITLE="reminder_title"
  const val EXTRA_DETAILS="reminder_details"
@@ -22,7 +22,7 @@ object LifeVaultReminderScheduler {
   scheduleOne(c,manager,item,item.dueAt,false,stableId(item.id))
   if(item.remindBeforeMinutes>0){
    val alertAt=item.dueAt-item.remindBeforeMinutes*60_000L
-   if(alertAt>System.currentTimeMillis())scheduleOne(c,manager,item,alertAt,true,item.id.hashCode() xor 0x5A5A5A5A)
+   if(alertAt>System.currentTimeMillis())scheduleOne(c,manager,item,alertAt,true,stableId(item.id) xor 0x5A5A5A5A)
   }
  }
  private fun scheduleOne(c:Context,manager:AlarmManager,item:VaultReminder,at:Long,advance:Boolean,requestCode:Int){
@@ -34,7 +34,7 @@ object LifeVaultReminderScheduler {
  }
  fun cancel(c:Context,id:String){
   val manager=c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-  listOf(id.hashCode(),id.hashCode() xor 0x5A5A5A5A).forEach{code->
+  listOf(stableId(id),stableId(id) xor 0x5A5A5A5A).forEach{code->
    val pi=PendingIntent.getBroadcast(c,code,Intent(c,LifeVaultReminderReceiver::class.java),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
    manager.cancel(pi);pi.cancel()
   }
@@ -50,7 +50,7 @@ object LifeVaultReminderScheduler {
    .setContentText(if(advance)"This plan is approaching. $message" else message)
    .setStyle(NotificationCompat.BigTextStyle().bigText(message))
    .setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).build()
-  try{NotificationManagerCompat.from(c).notify(id.hashCode()+(if(advance)1 else 0),n)}catch(_:SecurityException){}
+  try{NotificationManagerCompat.from(c).notify(stableId(id)+(if(advance)1 else 0),n)}catch(_:SecurityException){}
  }
 }
 class LifeVaultReminderReceiver:BroadcastReceiver(){
