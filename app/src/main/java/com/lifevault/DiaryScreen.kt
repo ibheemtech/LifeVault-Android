@@ -1,0 +1,208 @@
+package com.lifevault
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.media.MediaPlayer
+import android.media.MediaRecorder
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun DiaryScreen(onBack:()->Unit){
+    val context= LocalContext.current
+    val scope= rememberCoroutineScope()
+    var entries by remember{mutableStateOf<List<DiaryEntry>>(emptyList())}
+    var editingId by remember{mutableStateOf<String?>(null)}
+    var title by remember{mutableStateOf("")}
+    var body by remember{mutableStateOf("")}
+    var photos by remember{mutableStateOf<List<ByteArray>>(emptyList())}
+    var voice by remember{mutableStateOf<ByteArray?>(null)}
+    var recorder by remember{mutableStateOf<MediaRecorder?>(null)}
+    var recordingFile by remember{mutableStateOf<File?>(null)}
+    var recording by remember{mutableStateOf(false)}
+    var busy by remember{mutableStateOf(false)}
+    var status by remember{mutableStateOf("Your personal life story, kept private and encrypted.")}
+    val dateFormat=remember{SimpleDateFormat("EEEE, d MMMM yyyy • h:mm a",Locale.getDefault())}
+
+    fun refresh(){scope.launch{runCatching{EncryptedDiaryStore.list(context)}.onSuccess{entries=it}.onFailure{status=it.message?:"Could not load diary."}}}
+    fun newEntry(){editingId=null;title="";body="";photos=emptyList();voice=null}
+    fun openEntry(id:String){scope.launch{busy=true;runCatching{EncryptedDiaryStore.load(context,id)}.onSuccess{content->editingId=id;title=content.entry.title;body=content.entry.body;photos=content.photos;voice=content.voiceNote}.onFailure{status=it.message?:"Could not open entry."};busy=false}}
+    val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()){uris->
+        if(uris.isNotEmpty())scope.launch{
+            busy=true
+            runCatching{
+                val added=uris.map{uri->withContext(Dispatchers.IO){
+                    val bytes=context.contentResolver.openInputStream(uri)?.use{input->
+                        val out=ByteArrayOutputStream();val buffer=ByteArray(8192);var total=0
+                        while(true){val n=input.read(buffer);if(n<0)break;total+=n;require(total<=8*1024*1024){"Each picture must be 8 MB or smaller."};out.write(buffer,0,n)}
+                        out.toByteArray()
+                    }?:error("Could not read selected picture.")
+                    require(bytes.isNotEmpty());bytes
+                }}
+                require(photos.size+added.size<=8){"You can attach up to 8 pictures to one entry."}
+                photos=photos+added
+                status="${added.size} picture(s) added to this diary entry."
+            }.onFailure{status=it.message?:"Could not add picture."}
+            busy=false
+        }
+    }
+    val microphone=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted->
+        if(granted)beginDiaryRecording(context,{recorder=it},{recordingFile=it},{recording=true},{status=it})
+        else status="Microphone permission is needed to record a diary voice note."
+    }
+    fun startVoice(){
+        if(ContextCompat.checkSelfPermission(context,Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)
+            beginDiaryRecording(context,{recorder=it},{recordingFile=it},{recording=true},{status=it})
+        else microphone.launch(Manifest.permission.RECORD_AUDIO)
+    }
+    fun stopVoice(){
+        val active=recorder;val temp=recordingFile
+        recorder=null;recording=false
+        runCatching{active?.stop()}.onFailure{status="The recording was too short or could not be saved."}
+        runCatching{active?.release()}
+        if(temp!=null)scope.launch{
+            runCatching{withContext(Dispatchers.IO){require(temp.length() in 1..(25L*1024*1024)){"Voice notes must be 25 MB or smaller."};temp.readBytes()}}
+                .onSuccess{voice=it;status="Voice note attached. It will be encrypted with this diary entry."}
+                .onFailure{status=it.message?:"Could not attach voice note."}
+            temp.delete();recordingFile=null
+        }
+    }
+    LaunchedEffect(Unit){refresh()}
+    DisposableEffect(Unit){onDispose{runCatching{recorder?.stop()};runCatching{recorder?.release()};recordingFile?.delete()}}
+    Column(Modifier.fillMaxSize().background(Color(0xFF090D18)).padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+        Row(verticalAlignment=Alignment.CenterVertically){
+            IconButton(onClick=onBack){Icon(Icons.Rounded.ArrowBack,"Back",tint=Color.White)}
+            Column(Modifier.weight(1f)){Text("My Diary",color=Color.White,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Text("Your life story, one day at a time",color=Color(0xFFA6B2C8),style=MaterialTheme.typography.labelSmall)}
+            IconButton(onClick={newEntry()}){Icon(Icons.Rounded.EditNote,"New diary entry",tint=Color(0xFFB9C7FF))}
+        }
+        if(editingId==null){
+            Card(shape=RoundedCornerShape(22.dp),colors=CardDefaults.cardColors(containerColor=Color(0xFF151D2E))){
+                Column(Modifier.fillMaxWidth().padding(17.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
+                    Text("A place for your memories",color=Color.White,fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.titleMedium)
+                    Text("Write what happened, add pictures, or record your own voice. You can come back and update an entry whenever you want.",color=Color(0xFFA6B2C8),style=MaterialTheme.typography.bodySmall)
+                    Button(onClick={newEntry()},modifier=Modifier.fillMaxWidth()){Icon(Icons.Rounded.Add,null);Spacer(Modifier.width(7.dp));Text("Write today's story")}
+                }
+            }
+            Text("Your entries",color=Color.White,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold)
+            if(busy)LinearProgressIndicator(Modifier.fillMaxWidth())
+            if(entries.isEmpty())Text("Your diary is waiting for its first story.",color=Color(0xFFA6B2C8))
+            else LazyColumn(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(9.dp)){
+                items(entries,key={it.id}){entry->
+                    Card(onClick={openEntry(entry.id)},shape=RoundedCornerShape(17.dp),colors=CardDefaults.cardColors(containerColor=Color(0xFF151D2E))){
+                        Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(6.dp)){
+                            Text(entry.title,color=Color.White,fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.titleMedium)
+                            Text(dateFormat.format(Date(entry.updatedAt)),color=Color(0xFFA6B2C8),style=MaterialTheme.typography.labelSmall)
+                            if(entry.body.isNotBlank())Text(entry.body,color=Color(0xFFD7DEED),maxLines=3,style=MaterialTheme.typography.bodySmall)
+                            Row(horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                                if(entry.photoCount>0)LabelWithIcon(Icons.Rounded.Photo," ${entry.photoCount} photo(s)")
+                                if(entry.hasVoiceNote)LabelWithIcon(Icons.Rounded.Mic," Voice note")
+                            }
+                        }
+                    }
+                }
+            }
+        }else{
+            Row(verticalAlignment=Alignment.CenterVertically){
+                TextButton(onClick={editingId=null;refresh()}){Text("Cancel")}
+                Spacer(Modifier.weight(1f))
+                Text("Diary entry",color=Color(0xFFA6B2C8),style=MaterialTheme.typography.labelMedium)
+            }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(12.dp)){
+                OutlinedTextField(title,{title=it.take(120)},label={Text("Give this memory a title")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+                OutlinedTextField(body,{body=it},label={Text("Write your story…")},modifier=Modifier.fillMaxWidth().heightIn(min=180.dp),minLines=7)
+                Card(shape=RoundedCornerShape(18.dp),colors=CardDefaults.cardColors(containerColor=Color(0xFF151D2E))){
+                    Column(Modifier.fillMaxWidth().padding(14.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
+                        Text("Add to your story",color=Color.White,fontWeight=FontWeight.SemiBold)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp),verticalAlignment=Alignment.CenterVertically){
+                            OutlinedButton(onClick={photoPicker.launch("image/*")},enabled=!busy&&!recording){Icon(Icons.Rounded.AddPhotoAlternate,null);Spacer(Modifier.width(5.dp));Text("Pictures")}
+                            Button(onClick={if(recording)stopVoice() else startVoice()},enabled=!busy){Icon(if(recording)Icons.Rounded.Stop else Icons.Rounded.Mic,null);Spacer(Modifier.width(5.dp));Text(if(recording)"Stop voice note" else "Record voice")}
+                        }
+                        if(recording)Text("Recording… tap Stop voice note when finished.",color=Color(0xFFFFA2A2))
+                        if(photos.isNotEmpty()){
+                            Text("${photos.size} picture(s) attached",color=Color(0xFFA6B2C8),style=MaterialTheme.typography.labelSmall)
+                            Row(horizontalArrangement=Arrangement.spacedBy(7.dp)){
+                                photos.take(4).forEachIndexed{index,bytes->
+                                    val bitmap=remember(bytes){BitmapFactory.decodeByteArray(bytes,0,bytes.size)}
+                                    if(bitmap!=null)Image(bitmap.asImageBitmap(),contentDescription="Diary picture ${index+1}",modifier=Modifier.size(66.dp))
+                                }
+                            }
+                            TextButton(onClick={photos=emptyList()}){Text("Remove all pictures")}
+                        }
+                        if(voice!=null)Row(verticalAlignment=Alignment.CenterVertically){
+                            Icon(Icons.Rounded.AudioFile,null,tint=Color(0xFF9EAEFF))
+                            Text("Voice note attached (${voice!!.size/1024} KB)",color=Color(0xFFA6B2C8),modifier=Modifier.weight(1f))
+                            TextButton(onClick={voice=null}){Text("Remove")}
+                        }
+                    }
+                }
+                Text("Entries and attachments are encrypted together before they are saved on this device.",color=Color(0xFF8996AE),style=MaterialTheme.typography.labelSmall)
+            }
+            Button(onClick={
+                scope.launch{busy=true;runCatching{EncryptedDiaryStore.save(context,editingId,title,body,photos,voice)}
+                    .onSuccess{status="Diary entry saved securely.";editingId=null;refresh()}
+                    .onFailure{status=it.message?:"Could not save diary entry."};busy=false}
+            },enabled=!busy&&!recording&&title.isNotBlank(),modifier=Modifier.fillMaxWidth()){
+                Icon(Icons.Rounded.Lock,null);Spacer(Modifier.width(7.dp));Text(if(busy)"Saving…" else "Save diary entry")
+            }
+            if(editingId!=null)TextButton(onClick={
+                val id=editingId!!
+                scope.launch{runCatching{EncryptedDiaryStore.delete(context,id)}.onSuccess{editingId=null;refresh();status="Diary entry deleted."}.onFailure{status=it.message?:"Could not delete entry."}}
+            }){Text("Delete this entry",color=Color(0xFFFF9B9B))}
+        }
+        Text(status,color=Color(0xFF8996AE),style=MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable private fun LabelWithIcon(icon:androidx.compose.ui.graphics.vector.ImageVector,label:String){
+    Row(verticalAlignment=Alignment.CenterVertically){Icon(icon,null,tint=Color(0xFF9EAEFF),modifier=Modifier.size(15.dp));Text(label,color=Color(0xFFA6B2C8),style=MaterialTheme.typography.labelSmall)}
+}
+
+private fun beginDiaryRecording(
+    context:android.content.Context,
+    onRecorder:(MediaRecorder)->Unit,
+    onFile:(File)->Unit,
+    onRecording:()->Unit,
+    onStatus:(String)->Unit
+){
+    try{
+        val file=File(context.cacheDir,"diary_voice_${System.currentTimeMillis()}.m4a")
+        val media=if(Build.VERSION.SDK_INT>=31)MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
+        media.setAudioSource(MediaRecorder.AudioSource.MIC)
+        media.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+        media.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+        media.setAudioEncodingBitRate(96000)
+        media.setAudioSamplingRate(44100)
+        media.setOutputFile(file.absolutePath)
+        media.prepare();media.start();onRecorder(media);onFile(file);onRecording();onStatus("Recording voice note…")
+    }catch(error:Exception){onStatus(error.message?:"Could not start voice recording.")}
+}
