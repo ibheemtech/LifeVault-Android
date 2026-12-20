@@ -5,6 +5,8 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -14,7 +16,7 @@ import java.util.Calendar
 
 object LifeVaultAlarm {
     private const val PREFS = "lifevault_alarms"
-    private const val CHANNEL = "lifevault_alarm_channel"
+    private const val CHANNEL = "lifevault_alarm_channel_v2"
     const val EXTRA_LABEL = "alarm_label"
     const val EXTRA_ID = "alarm_id"
 
@@ -42,7 +44,15 @@ object LifeVaultAlarm {
             set(Calendar.MILLISECOND, 0)
             if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
         }
-        manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.timeInMillis, pending)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && manager.canScheduleExactAlarms()) {
+                manager.setAlarmClock(AlarmManager.AlarmClockInfo(next.timeInMillis, pending), pending)
+            } else {
+                manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.timeInMillis, pending)
+            }
+        } catch (_: SecurityException) {
+            manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, next.timeInMillis, pending)
+        }
     }
 
     fun cancel(context: Context, id: Int) {
@@ -67,8 +77,18 @@ object LifeVaultAlarm {
 
     fun createChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(CHANNEL, "LifeVault alarms", NotificationManager.IMPORTANCE_HIGH)
-            channel.description = "Notifications for alarms scheduled in LifeVault"
+            val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            val attributes = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_ALARM)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val channel = NotificationChannel(CHANNEL, "LifeVault ringing alarms", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Audible alarm alerts for alarms scheduled in LifeVault"
+                setSound(sound, attributes)
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 700, 350, 700, 350, 1000)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            }
             (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
         }
     }
@@ -79,8 +99,11 @@ object LifeVaultAlarm {
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(label.ifBlank { "LifeVault alarm" })
             .setContentText("Your scheduled alarm is due.")
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
+            .setVibrate(longArrayOf(0, 700, 350, 700, 350, 1000))
             .build()
         try { NotificationManagerCompat.from(context).notify(id, notification) } catch (_: SecurityException) { }
     }
