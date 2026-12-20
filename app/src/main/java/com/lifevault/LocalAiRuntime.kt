@@ -37,7 +37,7 @@ class LocalAiRuntime(private val context: Context) : AutoCloseable {
 
     suspend fun ask(prompt: String): String = withContext(Dispatchers.IO) {
         val active = conversation ?: error("Load an on-device model before chatting.")
-        val answer = active.sendMessage(prompt).text
+        val answer = active.sendMessage(prompt).toString()
         answer.ifBlank { "The local model returned an empty response. Try asking again." }
     }
 
