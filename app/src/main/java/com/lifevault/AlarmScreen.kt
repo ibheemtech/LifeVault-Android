@@ -1,6 +1,10 @@
 package com.lifevault
 
 import android.Manifest
+import android.app.AlarmManager
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -47,6 +51,22 @@ fun AlarmScreen(onBack: () -> Unit) {
                 OutlinedTextField(value = label, onValueChange = { label = it.take(60) }, label = { Text("Alarm label") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Button(onClick = { showPicker = true }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Rounded.AlarmAdd, null); Spacer(Modifier.width(8.dp)); Text("Choose time")
+                }
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val alarmManager = context.getSystemService(android.content.Context.ALARM_SERVICE) as AlarmManager
+            if (!alarmManager.canScheduleExactAlarms()) {
+                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF2A2330))) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Precise alarm access is off", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("Android may delay alarms until this permission is enabled.", color = Color(0xFFD0C4D8), style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
+                            }
+                        }) { Text("Allow precise alarms") }
+                    }
                 }
             }
         }
