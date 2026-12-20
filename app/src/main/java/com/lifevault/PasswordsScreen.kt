@@ -3,6 +3,10 @@ package com.lifevault
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import android.view.autofill.AutofillManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -39,8 +43,22 @@ fun PasswordsScreen(onBack: () -> Unit) {
     var note by remember { mutableStateOf("") }; var reveal by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Credentials are encrypted locally on this device.") }
     var busy by remember { mutableStateOf(false) }
+    var autofillEnabled by remember { mutableStateOf(false) }
     fun refresh(){ scope.launch { entries=runCatching { EncryptedPasswordStore.list(context) }.getOrDefault(emptyList()) } }
-    LaunchedEffect(Unit){refresh()}
+    fun refreshAutofillStatus() {
+        autofillEnabled = runCatching {
+            context.getSystemService(AutofillManager::class.java)?.hasEnabledAutofillServices() == true
+        }.getOrDefault(false)
+    }
+    LaunchedEffect(Unit){refresh();refreshAutofillStatus()}
+    val lifecycleOwner = context as? LifecycleOwner
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refreshAutofillStatus()
+        }
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
+    }
     val visible=entries.filter { it.title.contains(query,true)||it.username.contains(query,true)||it.website.contains(query,true) }
 
     Column(Modifier.fillMaxSize().background(Color(0xFF090D18)).padding(18.dp),verticalArrangement=Arrangement.spacedBy(13.dp)){
@@ -77,6 +95,13 @@ fun PasswordsScreen(onBack: () -> Unit) {
                 }
             }
         }
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Autofill for Chrome and apps", color=Color.White, fontWeight=FontWeight.SemiBold)
+                Text(if(autofillEnabled) "LifeVault is enabled as an Android autofill provider." else "LifeVault is not currently selected as your autofill provider.", color=if(autofillEnabled) Color(0xFF8FE0B0) else Color(0xFFFFC58A), style=MaterialTheme.typography.labelSmall)
+            }
+            TextButton(onClick={refreshAutofillStatus()}) { Text("Refresh") }
+        }
         Button(onClick = {
             runCatching {
                 context.startActivity(Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).setData(Uri.parse("package:" + context.packageName)))
@@ -84,9 +109,9 @@ fun PasswordsScreen(onBack: () -> Unit) {
         }, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Rounded.AutoAwesome, null)
             Spacer(Modifier.width(8.dp))
-            Text("Enable LifeVault Autofill")
+            Text(if(autofillEnabled) "Autofill settings" else "Enable LifeVault Autofill")
         }
-        Text("After enabling, Android can offer saved logins while you sign in and ask to save new passwords after successful sign-in.", color=Color(0xFFA6B2C8),style=MaterialTheme.typography.labelSmall)
+        Text("Once selected, LifeVault can offer saved usernames and passwords in Chrome websites and supported Android apps. Android displays the suggestion above the keyboard; tap a login to fill it. Compatible sign-in forms can also trigger Android's save-password prompt after login. Some apps and websites block or do not expose autofill fields, so no password manager can force autofill in every app.", color=Color(0xFFA6B2C8),style=MaterialTheme.typography.labelSmall)
         Text(status,color=Color(0xFFA6B2C8),style=MaterialTheme.typography.labelSmall)
         Text("Passwords are encrypted using the device-bound Android Keystore key. Clipboard contents may be visible to other apps; cloud sync and recovery are not enabled.",color=Color(0xFF8996AE),style=MaterialTheme.typography.labelSmall)
     }
