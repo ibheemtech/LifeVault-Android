@@ -17,11 +17,17 @@ object AuthApi {
     suspend fun login(email: String, password: String): ApiResult =
         request("/auth/login", "POST", JSONObject().put("email", email).put("password", password), expectToken = true)
 
-    suspend fun profile(token: String): ApiResult =
-        request("/auth/me", "GET", null, token)
+    suspend fun profile(token: String): ApiResult = request("/auth/me", "GET", null, token)
 
-    suspend fun logout(token: String): ApiResult =
-        request("/auth/logout", "POST", JSONObject(), token)
+    suspend fun logout(token: String): ApiResult = request("/auth/logout", "POST", JSONObject(), token)
+
+    suspend fun changeEmail(token: String, currentPassword: String, newEmail: String): ApiResult =
+        request("/auth/change-email", "POST",
+            JSONObject().put("current_password", currentPassword).put("new_email", newEmail), token)
+
+    suspend fun changePassword(token: String, currentPassword: String, newPassword: String): ApiResult =
+        request("/auth/change-password", "POST",
+            JSONObject().put("current_password", currentPassword).put("new_password", newPassword), token)
 
     private suspend fun request(
         path: String,
