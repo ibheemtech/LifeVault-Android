@@ -21,8 +21,9 @@ data class DiaryContent(val entry:DiaryEntry,val photos:List<ByteArray>,val voic
 object EncryptedDiaryStore {
     private const val IV_SIZE=12
     private const val MAX_BODY=200_000
-    private const val MAX_PHOTO=8*1024*1024
-    private const val MAX_VOICE=25*1024*1024
+    private const val MAX_PHOTO=5*1024*1024
+    private const val MAX_VOICE=10*1024*1024
+    private const val MAX_ATTACHMENTS=20*1024*1024
     private const val MAX_PHOTOS=8
     private fun directory(context:Context)=File(context.filesDir,"encrypted_diary").apply{check(exists()||mkdirs())}
     private fun file(context:Context,id:String):File{
@@ -57,8 +58,9 @@ object EncryptedDiaryStore {
         val clean=title.trim();require(clean.isNotEmpty()&&clean.length<=120){"Give this diary entry a title (maximum 120 characters)."}
         require(body.length<=MAX_BODY){"Diary text is too long."}
         require(photos.size<=MAX_PHOTOS){"You can attach up to 8 pictures to one entry."}
-        photos.forEach{require(it.isNotEmpty()&&it.size<=MAX_PHOTO){"Each picture must be 8 MB or smaller."}}
-        require(voice==null||voice.size<=MAX_VOICE){"Voice notes must be 25 MB or smaller."}
+        photos.forEach{require(it.isNotEmpty()&&it.size<=MAX_PHOTO){"Each picture must be 5 MB or smaller."}}
+        require(voice==null||voice.size<=MAX_VOICE){"Voice notes must be 10 MB or smaller."}
+        require(photos.sumOf{it.size.toLong()}+(voice?.size?:0).toLong()<=MAX_ATTACHMENTS){"Keep all pictures and voice notes together under 20 MB per diary entry."}
         val entryId=id?:UUID.randomUUID().toString()
         val created=id?.let{runCatching{decode(context,it).entry.createdAt}.getOrNull()}?:System.currentTimeMillis()
         val updated=System.currentTimeMillis()
