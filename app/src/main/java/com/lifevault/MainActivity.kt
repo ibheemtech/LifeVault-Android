@@ -3,11 +3,15 @@ package com.lifevault
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items as lazyItems
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -18,10 +22,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import com.lifevault.security.EncryptedFileStore
+import com.lifevault.security.VaultFileInfo
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,12 +68,16 @@ private fun LifeVaultApp() {
         }
     }
     selectedModule?.let { module ->
-        AlertDialog(
-            onDismissRequest = { selectedModule = null },
-            title = { Text(module) },
-            text = { Text("This space is planned. We are building its secure functions next.") },
-            confirmButton = { TextButton(onClick = { selectedModule = null }) { Text("OK") } }
-        )
+        if (module == "Files") {
+            FilesVaultScreen(onBack = { selectedModule = null })
+        } else {
+            AlertDialog(
+                onDismissRequest = { selectedModule = null },
+                title = { Text(module) },
+                text = { Text("This space is planned. We are building its secure functions next.") },
+                confirmButton = { TextButton(onClick = { selectedModule = null }) { Text("OK") } }
+            )
+        }
     }
 }
 
@@ -235,5 +246,123 @@ private fun Dashboard(
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun FilesVaultScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var files by remember { mutableStateOf<List<VaultFileInfo>>(emptyList()) }
+    var status by remember { mutableStateOf("Files are encrypted on this device before being saved.") }
+    var busy by remember { mutableStateOf(false) }
+    var pendingExport by remember { mutableStateOf<VaultFileInfo?>(null) }
+
+    fun refreshFiles() {
+        scope.launch {
+            busy = true
+            files = runCatching { EncryptedFileStore.listFiles(context) }
+                .getOrElse { status = it.message ?: "Could not read the vault."; emptyList() }
+            busy = false
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                busy = true
+                status = "Encrypting and saving file…"
+                runCatching { EncryptedFileStore.importFile(context, uri) }
+                    .onSuccess { status = "${it.name} was encrypted and saved on this device." }
+                    .onFailure { status = it.message ?: "Could not import this file." }
+                files = runCatching { EncryptedFileStore.listFiles(context) }.getOrDefault(emptyList())
+                busy = false
+            }
+        }
+    }
+
+    val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
+        val selected = pendingExport
+        if (uri != null && selected != null) {
+            scope.launch {
+                busy = true
+                status = "Decrypting file for export…"
+                runCatching { EncryptedFileStore.exportFile(context, selected.id, uri) }
+                    .onSuccess { status = "File decrypted and saved to your chosen location." }
+                    .onFailure { status = it.message ?: "Could not export this file." }
+                busy = false
+                pendingExport = null
+            }
+        } else {
+            pendingExport = null
+        }
+    }
+
+    LaunchedEffect(Unit) { refreshFiles() }
+
+    Column(
+        Modifier.fillMaxSize().background(Color(0xFF090D18)).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back", tint = Color.White) }
+            Column(Modifier.weight(1f)) {
+                Text("Encrypted Files", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("Private files stored on this device", color = Color(0xFFA6B2C8), style = MaterialTheme.typography.labelSmall)
+            }
+        }
+        Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E))) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.EnhancedEncryption, null, tint = Color(0xFF9EAEFF))
+                    Spacer(Modifier.width(9.dp))
+                    Text("On-device encryption", color = Color.White, fontWeight = FontWeight.SemiBold)
+                }
+                Text("Files are encrypted with AES-256-GCM using an Android Keystore key before being stored. This first version is local-only; cloud backup and device recovery are not enabled.", color = Color(0xFFA6B2C8), style = MaterialTheme.typography.bodySmall)
+                Button(
+                    onClick = { importLauncher.launch(arrayOf("*/*")) },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Add, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Add a private file")
+                }
+            }
+        }
+        Text("Your files (${files.size})", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (files.isEmpty()) {
+            Text("No encrypted files yet. Add a file to place it in your vault.", color = Color(0xFFA6B2C8))
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.weight(1f)) {
+                lazyItems(files, key = { it.id }) { file ->
+                    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E))) {
+                        Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Rounded.InsertDriveFile, null, tint = Color(0xFF9EAEFF))
+                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(file.name, color = Color.White, maxLines = 1)
+                                Text("${file.size} bytes • encrypted", color = Color(0xFFA6B2C8), style = MaterialTheme.typography.labelSmall)
+                            }
+                            IconButton(onClick = { pendingExport = file; exportLauncher.launch(file.name) }) {
+                                Icon(Icons.Rounded.FileDownload, "Decrypt and export", tint = Color(0xFFB9C7FF))
+                            }
+                            IconButton(onClick = {
+                                scope.launch {
+                                    EncryptedFileStore.deleteFile(context, file.id)
+                                    refreshFiles()
+                                }
+                            }) {
+                                Icon(Icons.Rounded.DeleteOutline, "Delete", tint = Color(0xFFFF9B9B))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Text(status, color = Color(0xFFA6B2C8), style = MaterialTheme.typography.bodySmall)
+        Text("Limit: 25 MB per file in this first version. Removing the app or clearing its data can permanently remove the local encryption key and files.", color = Color(0xFF8996AE), style = MaterialTheme.typography.labelSmall)
     }
 }
