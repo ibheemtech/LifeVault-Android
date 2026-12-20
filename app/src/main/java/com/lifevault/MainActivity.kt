@@ -21,7 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.FolderLock
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhotoCamera
@@ -67,7 +67,7 @@ private fun LifeVaultHome() {
     var securityStatus by remember { mutableStateOf("Your private space is ready") }
 
     val modules = listOf(
-        VaultModule("Files", "Private documents", Icons.Rounded.FolderLock),
+        VaultModule("Files", "Private documents", Icons.Rounded.Folder),
         VaultModule("Passwords", "Secure credentials", Icons.Rounded.Lock),
         VaultModule("Notes", "Private thoughts", Icons.Rounded.Description),
         VaultModule("Finance", "Personal records", Icons.Rounded.AccountBalanceWallet),
