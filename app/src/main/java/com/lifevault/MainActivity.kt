@@ -84,15 +84,34 @@ private fun LifeVaultApp() {
         }
         initialized = true
     }
+    var backgroundLockJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     DisposableEffect(host, token, pinSetup) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP && token != null && !pinSetup) {
-                locked = true
-                selectedModule = null
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    // External document/photo pickers briefly stop this Activity. Do not lock
+                    // immediately: let Activity Result return to the same screen and save/import.
+                    if (token != null && !pinSetup) {
+                        backgroundLockJob?.cancel()
+                        backgroundLockJob = appScope.launch {
+                            kotlinx.coroutines.delay(5 * 60 * 1000L)
+                            locked = true
+                            selectedModule = null
+                        }
+                    }
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                    backgroundLockJob?.cancel()
+                    backgroundLockJob = null
+                }
+                else -> Unit
             }
         }
         host?.lifecycle?.addObserver(observer)
-        onDispose { host?.lifecycle?.removeObserver(observer) }
+        onDispose {
+            backgroundLockJob?.cancel()
+            host?.lifecycle?.removeObserver(observer)
+        }
     }
     val background = when (backgroundStyle) {
         "Aurora" -> Color(0xFF071B26)
