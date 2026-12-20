@@ -71,6 +71,7 @@ class LifeVaultAlarmRingingService : Service() {
         val manager = RingtoneManager(this)
         manager.setType(RingtoneManager.TYPE_ALARM)
         val candidates = listOf(
+            LifeVaultAlarm.soundUri(this, activeId),
             RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM),
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
             RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_RINGTONE),
