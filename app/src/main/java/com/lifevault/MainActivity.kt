@@ -279,93 +279,108 @@ private fun FilesVaultScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var files by remember { mutableStateOf<List<VaultFileInfo>>(emptyList()) }
+    var folders by remember { mutableStateOf<List<com.lifevault.security.VaultFolderInfo>>(emptyList()) }
+    var selectedFolder by remember { mutableStateOf("root") }
+    var folderName by remember { mutableStateOf("") }
+    var showCreateFolder by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Files are encrypted on this device before being saved.") }
     var busy by remember { mutableStateOf(false) }
     var pendingExport by remember { mutableStateOf<VaultFileInfo?>(null) }
 
-    fun refreshFiles() {
+    fun refresh() {
         scope.launch {
             busy = true
-            files = runCatching { EncryptedFileStore.listFiles(context) }
-                .getOrElse { status = it.message ?: "Could not read the vault."; emptyList() }
+            runCatching {
+                folders = EncryptedFileStore.listFolders(context)
+                files = EncryptedFileStore.listFiles(context, selectedFolder)
+            }.onFailure { status = it.message ?: "Could not read the vault." }
             busy = false
         }
     }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                busy = true
-                status = "Encrypting and saving file…"
-                runCatching { EncryptedFileStore.importFile(context, uri) }
-                    .onSuccess { status = "${it.name} was encrypted and saved on this device." }
-                    .onFailure { status = it.message ?: "Could not import this file." }
-                files = runCatching { EncryptedFileStore.listFiles(context) }.getOrDefault(emptyList())
-                busy = false
-            }
+        if (uri != null) scope.launch {
+            busy = true
+            status = "Encrypting and saving file…"
+            runCatching { EncryptedFileStore.importFile(context, uri, selectedFolder) }
+                .onSuccess { status = "${it.name} was encrypted and saved." }
+                .onFailure { status = it.message ?: "Could not import this file." }
+            refresh()
         }
     }
-
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val selected = pendingExport
-        if (uri != null && selected != null) {
-            scope.launch {
-                busy = true
-                status = "Decrypting file for export…"
-                runCatching { EncryptedFileStore.exportFile(context, selected.id, uri) }
-                    .onSuccess { status = "File decrypted and saved to your chosen location." }
-                    .onFailure { status = it.message ?: "Could not export this file." }
-                busy = false
-                pendingExport = null
-            }
-        } else {
+        if (uri != null && selected != null) scope.launch {
+            busy = true
+            runCatching { EncryptedFileStore.exportFile(context, selected.id, uri, selected.folderId) }
+                .onSuccess { status = "File decrypted and exported to your chosen location." }
+                .onFailure { status = it.message ?: "Could not export this file." }
+            busy = false
             pendingExport = null
-        }
+        } else pendingExport = null
     }
-
-    LaunchedEffect(Unit) { refreshFiles() }
+    LaunchedEffect(selectedFolder) { refresh() }
 
     Column(
         Modifier.fillMaxSize().background(Color(0xFF090D18)).padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(13.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back", tint = Color.White) }
             Column(Modifier.weight(1f)) {
                 Text("Encrypted Files", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("Private files stored on this device", color = Color(0xFFA6B2C8), style = MaterialTheme.typography.labelSmall)
+                Text(if (selectedFolder == "root") "Your private folders and files" else folders.firstOrNull { it.id == selectedFolder }?.name ?: "Folder", color = Color(0xFFA6B2C8), style = MaterialTheme.typography.labelSmall)
+            }
+            if (selectedFolder != "root") IconButton(onClick = { selectedFolder = "root" }) {
+                Icon(Icons.Rounded.FolderOpen, "All folders", tint = Color(0xFFB9C7FF))
             }
         }
         Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E))) {
-            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.EnhancedEncryption, null, tint = Color(0xFF9EAEFF))
                     Spacer(Modifier.width(9.dp))
-                    Text("On-device encryption", color = Color.White, fontWeight = FontWeight.SemiBold)
+                    Text("AES-256-GCM encryption", color = Color.White, fontWeight = FontWeight.SemiBold)
                 }
-                Text("Files are encrypted with AES-256-GCM using an Android Keystore key before being stored. This first version is local-only; cloud backup and device recovery are not enabled.", color = Color(0xFFA6B2C8), style = MaterialTheme.typography.bodySmall)
-                Button(
-                    onClick = { importLauncher.launch(arrayOf("*/*")) },
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(Icons.Rounded.Add, null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Add a private file")
+                Text("Files are encrypted before local storage. Create folders to organise them. Cloud sync and device recovery are not enabled yet.", color = Color(0xFFA6B2C8), style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { importLauncher.launch(arrayOf("*/*")) }, enabled = !busy, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(5.dp)); Text("Add file")
+                    }
+                    OutlinedButton(onClick = { showCreateFolder = true }, enabled = !busy && selectedFolder == "root") {
+                        Icon(Icons.Rounded.CreateNewFolder, null); Spacer(Modifier.width(5.dp)); Text("New folder")
+                    }
                 }
             }
         }
-        Text("Your files (${files.size})", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        if (selectedFolder == "root") {
+            Text("Folders", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            val userFolders = folders.filter { it.id != "root" }
+            if (userFolders.isEmpty()) Text("No folders yet. Create one to organise your files.", color = Color(0xFFA6B2C8), style = MaterialTheme.typography.bodySmall)
+            userFolders.forEach { folder ->
+                Card(onClick = { selectedFolder = folder.id }, shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E))) {
+                    Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.Folder, null, tint = Color(0xFF9EAEFF))
+                        Spacer(Modifier.width(10.dp))
+                        Text(folder.name, color = Color.White, modifier = Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                        Icon(Icons.Rounded.ChevronRight, null, tint = Color(0xFFA6B2C8))
+                    }
+                }
+            }
+            Text("Files in All files", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        } else {
+            Text("Files in this folder", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (files.isEmpty()) {
-            Text("No encrypted files yet. Add a file to place it in your vault.", color = Color(0xFFA6B2C8))
+            Text("This folder is empty. Add a file to get started.", color = Color(0xFFA6B2C8), style = MaterialTheme.typography.bodySmall)
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.weight(1f)) {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                 lazyItems(files, key = { it.id }) { file ->
-                    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E))) {
-                        Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Card(shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E))) {
+                        Row(Modifier.fillMaxWidth().padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.InsertDriveFile, null, tint = Color(0xFF9EAEFF))
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(9.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(file.name, color = Color.White, maxLines = 1)
                                 Text("${file.size} bytes • encrypted", color = Color(0xFFA6B2C8), style = MaterialTheme.typography.labelSmall)
@@ -375,18 +390,42 @@ private fun FilesVaultScreen(onBack: () -> Unit) {
                             }
                             IconButton(onClick = {
                                 scope.launch {
-                                    EncryptedFileStore.deleteFile(context, file.id)
-                                    refreshFiles()
+                                    runCatching { EncryptedFileStore.deleteFile(context, file.id, file.folderId) }
+                                        .onFailure { status = it.message ?: "Delete failed." }
+                                    refresh()
                                 }
-                            }) {
-                                Icon(Icons.Rounded.DeleteOutline, "Delete", tint = Color(0xFFFF9B9B))
-                            }
+                            }) { Icon(Icons.Rounded.DeleteOutline, "Delete", tint = Color(0xFFFF9B9B)) }
                         }
                     }
                 }
             }
         }
         Text(status, color = Color(0xFFA6B2C8), style = MaterialTheme.typography.bodySmall)
-        Text("Limit: 25 MB per file in this first version. Removing the app or clearing its data can permanently remove the local encryption key and files.", color = Color(0xFF8996AE), style = MaterialTheme.typography.labelSmall)
+        Text("25 MB per file. Folder names are stored in the app's private storage; file contents remain encrypted. Removing app data can permanently destroy the local key and files.", color = Color(0xFF8996AE), style = MaterialTheme.typography.labelSmall)
+    }
+
+    if (showCreateFolder) {
+        AlertDialog(
+            onDismissRequest = { showCreateFolder = false },
+            title = { Text("Create folder") },
+            text = {
+                OutlinedTextField(
+                    value = folderName,
+                    onValueChange = { if (it.length <= 60) folderName = it },
+                    label = { Text("Folder name") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch {
+                        runCatching { EncryptedFileStore.createFolder(context, folderName) }
+                            .onSuccess { status = "Folder created."; folderName = ""; showCreateFolder = false; refresh() }
+                            .onFailure { status = it.message ?: "Could not create folder." }
+                    }
+                }, enabled = folderName.isNotBlank()) { Text("Create") }
+            },
+            dismissButton = { TextButton(onClick = { showCreateFolder = false }) { Text("Cancel") } }
+        )
     }
 }
