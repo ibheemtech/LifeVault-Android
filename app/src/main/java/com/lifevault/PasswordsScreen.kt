@@ -1,5 +1,8 @@
 package com.lifevault
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -74,6 +77,16 @@ fun PasswordsScreen(onBack: () -> Unit) {
                 }
             }
         }
+        Button(onClick = {
+            runCatching {
+                context.startActivity(Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).setData(Uri.parse("package:" + context.packageName)))
+            }.onFailure { status = "Open Android Settings > Passwords and accounts > Autofill service, then select LifeVault." }
+        }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Rounded.AutoAwesome, null)
+            Spacer(Modifier.width(8.dp))
+            Text("Enable LifeVault Autofill")
+        }
+        Text("After enabling, Android can offer saved logins while you sign in and ask to save new passwords after successful sign-in.", color=Color(0xFFA6B2C8),style=MaterialTheme.typography.labelSmall)
         Text(status,color=Color(0xFFA6B2C8),style=MaterialTheme.typography.labelSmall)
         Text("Passwords are encrypted using the device-bound Android Keystore key. Clipboard contents may be visible to other apps; cloud sync and recovery are not enabled.",color=Color(0xFF8996AE),style=MaterialTheme.typography.labelSmall)
     }
