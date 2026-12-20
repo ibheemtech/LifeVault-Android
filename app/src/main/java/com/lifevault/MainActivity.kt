@@ -796,6 +796,7 @@ private fun FilesVaultScreen(onBack: () -> Unit) {
                                 Text(file.name, color = Color.White, maxLines = 1)
                                 Text("${file.size} bytes • encrypted", color = Color(0xFFA6B2C8), style = MaterialTheme.typography.labelSmall)
                             }
+                            IconButton(onClick = { scope.launch { busy = true; runCatching { EncryptedFileStore.readFile(context, file.id, file.folderId) }.onSuccess { (name, bytes) -> previewName = name; previewBytes = bytes }.onFailure { status = it.message ?: "Could not preview this file." }; busy = false } }) { Icon(Icons.Rounded.Visibility, "Preview", tint = Color(0xFFB9C7FF)) }
                             IconButton(onClick = { pendingExport = file; exportLauncher.launch(file.name) }) {
                                 Icon(Icons.Rounded.FileDownload, "Decrypt and export", tint = Color(0xFFB9C7FF))
                             }
@@ -813,6 +814,12 @@ private fun FilesVaultScreen(onBack: () -> Unit) {
         }
         Text(status, color = Color(0xFFA6B2C8), style = MaterialTheme.typography.bodySmall)
         Text("25 MB per file. Folder names are stored in the app's private storage; file contents remain encrypted. Removing app data can permanently destroy the local key and files.", color = Color(0xFF8996AE), style = MaterialTheme.typography.labelSmall)
+    }
+
+    val openedName = previewName
+    val openedBytes = previewBytes
+    if (openedName != null && openedBytes != null) {
+        VaultFileViewerDialog(openedName, openedBytes) { previewName = null; previewBytes = null }
     }
 
     if (showCreateFolder) {
