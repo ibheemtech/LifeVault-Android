@@ -9,7 +9,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -33,6 +38,12 @@ fun SettingsScreen(
     onModuleLock: (String, Boolean) -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pendingLock by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    var lockPin by remember { mutableStateOf("") }
+    var lockStatus by remember { mutableStateOf("") }
+    var lockBusy by remember { mutableStateOf(false) }
     val page = if (darkMode) Color(0xFF090D18) else Color(0xFFF2F5FB)
     val card = if (darkMode) Color(0xFF151D2E) else Color.White
     val text = if (darkMode) Color.White else Color(0xFF172033)
@@ -140,12 +151,55 @@ fun SettingsScreen(
                             Text(name, color = text)
                             Text(if (enabled) "PIN required" else "No separate lock", color = muted, style = MaterialTheme.typography.labelSmall)
                         }
-                        Switch(checked = enabled, onCheckedChange = { onModuleLock(name, it) })
+                        Switch(checked = enabled, onCheckedChange = { requested -> pendingLock = name to requested; lockPin = ""; lockStatus = "Confirm your LifeVault PIN to change this setting." })
                     }
                 }
             }
         }
         Text("Your appearance, security and welcome-animation preferences are saved on this device.", color = muted, style = MaterialTheme.typography.labelSmall)
         Spacer(Modifier.height(12.dp))
+    }
+    pendingLock?.let { (moduleName, requestedEnabled) ->
+        AlertDialog(
+            onDismissRequest = { if (!lockBusy) pendingLock = null },
+            title = { Text("Confirm security change") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Enter your LifeVault PIN to " + (if (requestedEnabled) "enable" else "disable") + " the " + moduleName + " lock.")
+                    OutlinedTextField(
+                        value = lockPin,
+                        onValueChange = { lockPin = it.filter(Char::isDigit).take(AppSecurityStore.pinLength(context)) },
+                        label = { Text("LifeVault PIN") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (lockStatus.isNotBlank()) Text(lockStatus, color = muted, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !lockBusy && lockPin.length == AppSecurityStore.pinLength(context),
+                    onClick = {
+                        scope.launch {
+                            lockBusy = true
+                            val valid = withContext(Dispatchers.Default) { AppSecurityStore.verifyPin(context, lockPin) }
+                            if (valid) {
+                                onModuleLock(moduleName, requestedEnabled)
+                                pendingLock = null
+                                lockPin = ""
+                            } else {
+                                lockPin = ""
+                                lockStatus = "That PIN is incorrect. Please try again."
+                            }
+                            lockBusy = false
+                        }
+                    }
+                ) { Text(if (lockBusy) "Checking…" else "Confirm") }
+            },
+            dismissButton = {
+                TextButton(onClick = { if (!lockBusy) pendingLock = null }, enabled = !lockBusy) { Text("Cancel") }
+            }
+        )
     }
 }
