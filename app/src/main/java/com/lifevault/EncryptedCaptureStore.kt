@@ -19,7 +19,7 @@ object EncryptedCaptureStore {
   try{temp.outputStream().buffered().use{it.write(encrypted.iv);it.write(encrypted.ciphertext)};check(temp.renameTo(target)){"Could not securely save this capture."}}finally{if(temp.exists())temp.delete()}
   PrivateCapture(id,target.lastModified())
  }
- suspend fun list(c:Context):List<PrivateCapture>=withContext(Dispatchers.IO){
+ suspend fun list(c:Context):List<PrivateCapture> = withContext(Dispatchers.IO){
   dir(c).listFiles{f->f.extension=="lvc"}.orEmpty().map{PrivateCapture(it.nameWithoutExtension,it.lastModified())}.sortedByDescending{it.savedAt}
  }
  suspend fun open(c:Context,id:String):Bitmap=withContext(Dispatchers.IO){
