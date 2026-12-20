@@ -1,6 +1,10 @@
 package com.lifevault
 
 import android.Manifest
+import android.app.AlarmManager
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,7 +42,7 @@ fun AlarmScreen(onBack: () -> Unit) {
             IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back", tint = Color.White) }
             Column {
                 Text("Alarms", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("Device alarms and reminders", color = Color(0xFFA6B2C8), style = MaterialTheme.typography.labelSmall)
+                Text("Ringing alarms with snooze and stop controls", color = Color(0xFFA6B2C8), style = MaterialTheme.typography.labelSmall)
             }
         }
         Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E))) {
@@ -47,6 +51,22 @@ fun AlarmScreen(onBack: () -> Unit) {
                 OutlinedTextField(value = label, onValueChange = { label = it.take(60) }, label = { Text("Alarm label") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Button(onClick = { showPicker = true }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Rounded.AlarmAdd, null); Spacer(Modifier.width(8.dp)); Text("Choose time")
+                }
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val alarmManager = context.getSystemService(android.content.Context.ALARM_SERVICE) as AlarmManager
+            if (!alarmManager.canScheduleExactAlarms()) {
+                Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF2A2330))) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Precise alarm access is off", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("Android may delay alarms until this permission is enabled.", color = Color(0xFFD0C4D8), style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
+                            }
+                        }) { Text("Allow precise alarms") }
+                    }
                 }
             }
         }
@@ -70,7 +90,7 @@ fun AlarmScreen(onBack: () -> Unit) {
                 }
             }
         }
-        Text("Alarms are one-shot and scheduled using Android's inexact idle-aware alarm API. They may be delivered a little later than the selected minute, and notification permission is required to show the alert.", color = Color(0xFF8996AE), style = MaterialTheme.typography.labelSmall)
+        Text("Alarms are one-shot. When due, LifeVault opens a full-screen alarm with continuous sound and vibration, plus Snooze (5 minutes) and Stop controls. Android notification and full-screen alert permissions, sound settings, and battery restrictions can affect delivery.", color = Color(0xFF8996AE), style = MaterialTheme.typography.labelSmall)
     }
     if (showPicker) {
         val timeState = rememberTimePickerState()
