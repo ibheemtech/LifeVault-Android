@@ -203,6 +203,21 @@ private fun LifeVaultApp() {
                 onBiometric = { biometricEnabled = it; preferences.edit().putBoolean("biometric_unlock", it).apply() },
                 moduleLocks = ModuleLockStore.modules().associateWith { ModuleLockStore.isEnabled(context, it) },
                 onModuleLock = { name, enabled -> ModuleLockStore.setEnabled(context, name, enabled); unlockedModules = unlockedModules - name },
+                accountEmail = accountEmail,
+                authToken = token.orEmpty(),
+                onEmailChanged = { updatedEmail ->
+                    accountEmail = updatedEmail
+                    AppSecurityStore.saveSession(context, updatedEmail, token.orEmpty())
+                },
+                onPasswordChanged = {
+                    AppSecurityStore.clearAll(context)
+                    token = null
+                    accountEmail = ""
+                    selectedModule = null
+                    pinSetup = false
+                    locked = false
+                    unlockedModules = emptySet()
+                },
                 onBack = { selectedModule = null }
             )
         } else if (module == "Files") FilesVaultScreen(onBack = { selectedModule = null })
