@@ -107,6 +107,9 @@ private fun LifeVaultApp() {
                 onIcon = { selectedIcon = it; preferences.edit().putString("launcher_icon", it).apply(); (activityContext as? MainActivity)?.applyLauncherIcon(it) },
                 splashEnabled = splashEnabled,
                 onSplash = { splashEnabled = it; preferences.edit().putBoolean("splash_enabled", it).apply() },
+                accountEmail = accountEmail,
+                authToken = token.orEmpty(),
+                onEmailChanged = { accountEmail = it },
                 onBack = { selectedModule = null }
             )
         } else if (module == "Files") {
