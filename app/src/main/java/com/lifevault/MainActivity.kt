@@ -123,6 +123,12 @@ private fun LifeVaultApp() {
                 locked -> PinUnlockScreen(
                     darkMode, foreground, muted, surface, biometricEnabled,
                     onUnlocked = { locked = false },
+                    onSignOut = {
+                        val savedToken = token
+                        AppSecurityStore.clearAll(context)
+                        token = null; accountEmail = ""; selectedModule = null; pinSetup = false; locked = false
+                        if (savedToken != null) kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { AuthApi.logout(savedToken) }
+                    },
                     onBiometric = {
                         val activity = host
                         if (activity == null) false else {
@@ -229,7 +235,7 @@ private fun PinSetupScreen(darkMode: Boolean, foreground: Color, muted: Color, s
 }
 
 @Composable
-private fun PinUnlockScreen(darkMode: Boolean, foreground: Color, muted: Color, surface: Color, biometricEnabled: Boolean, onUnlocked: () -> Unit, onBiometric: () -> Boolean) {
+private fun PinUnlockScreen(darkMode: Boolean, foreground: Color, muted: Color, surface: Color, biometricEnabled: Boolean, onUnlocked: () -> Unit, onSignOut: () -> Unit, onBiometric: () -> Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pin by remember { mutableStateOf("") }
@@ -247,13 +253,13 @@ private fun PinUnlockScreen(darkMode: Boolean, foreground: Color, muted: Color, 
                 Icon(Icons.Rounded.Lock, null, tint = Color(0xFF8B9CFF), modifier = Modifier.size(36.dp))
                 Text("Welcome back", color = foreground, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Text("Your encrypted session is saved on this device.", color = muted)
-                OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(6) }, label = { Text("LifeVault PIN") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
-                Button(enabled = !busy && pin.length in 4..6, onClick = {
+                OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(AppSecurityStore.pinLength(context)) }, label = { Text("LifeVault PIN") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+                Button(enabled = !busy && pin.length == AppSecurityStore.pinLength(context), onClick = {
                     scope.launch {
                         busy = true
                         val wait = AppSecurityStore.lockoutRemaining(context)
                         if (wait > 0) message = "Too many attempts. Wait " + ((wait / 1000L) + 1) + " seconds."
-                        else if (AppSecurityStore.verifyPin(context, pin)) { AppSecurityStore.resetPinFailures(context); onUnlocked() }
+                        else if (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { AppSecurityStore.verifyPin(context, pin) }) { AppSecurityStore.resetPinFailures(context); onUnlocked() }
                         else { val delayMs = AppSecurityStore.recordPinFailure(context); message = if (delayMs > 0) "Incorrect PIN. Wait " + (delayMs / 1000L) + " seconds." else "Incorrect PIN. Try again." }
                         pin = ""; busy = false
                     }
@@ -262,12 +268,7 @@ private fun PinUnlockScreen(darkMode: Boolean, foreground: Color, muted: Color, 
                     Icon(Icons.Rounded.Fingerprint, null); Spacer(Modifier.width(8.dp)); Text("Use fingerprint / face")
                 }
                 Text(message, color = muted, style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = {
-                    val savedToken = AppSecurityStore.loadSession(context)?.second
-                    if (savedToken != null) scope.launch { AuthApi.logout(savedToken) }
-                    AppSecurityStore.clearAll(context)
-                    onUnlocked()
-                }) { Text("Sign out instead") }
+                TextButton(onClick = onSignOut) { Text("Sign out instead") }
             }
         }
     }
