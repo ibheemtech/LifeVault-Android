@@ -65,6 +65,15 @@ object LifeVaultAlarm {
         }
     }
 
+    fun setSound(context: Context, id: Int, uri: String?) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString("sound_$id", uri).apply()
+    }
+
+    fun soundUri(context: Context, id: Int): android.net.Uri? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString("sound_$id", null)?.let { runCatching { android.net.Uri.parse(it) }.getOrNull() }
+
     fun cancel(context: Context, id: Int) {
         val intent = Intent(context, LifeVaultAlarmReceiver::class.java)
         val pending = PendingIntent.getBroadcast(
@@ -73,7 +82,7 @@ object LifeVaultAlarm {
         (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(pending)
         stopRinging(context, id)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .remove("hour_$id").remove("minute_$id").remove("label_$id").remove("enabled_$id").apply()
+            .remove("hour_$id").remove("minute_$id").remove("label_$id").remove("enabled_$id").remove("sound_$id").apply()
     }
 
     fun load(context: Context): List<SavedAlarm> {
