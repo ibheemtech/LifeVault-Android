@@ -106,5 +106,5 @@ private tailrec fun Context.findActivity():Activity?=when(this){is Activity->thi
  }
 }
 private suspend fun refreshScanner(context:Context,onResult:(List<VaultFileInfo>)->Unit){
- runCatching{EncryptedFileStore.listFiles(context,"root")}.onSuccess{files->onResult(files.filter{it.name.startsWith("scan",true)||it.name.startsWith("document",true)||it.name.startsWith("Scanned",true)}.take(12))}
+ runCatching{EncryptedFileStore.listFiles(context,"root")}.onSuccess{files->onResult(files.filter{it.name.endsWith(".pdf",true)||it.name.endsWith(".jpg",true)||it.name.endsWith(".jpeg",true)}.take(12))}
 }
