@@ -23,6 +23,7 @@ fun PinSecurityScreen(
     biometricAvailable: Boolean,
     biometricEnabled: Boolean,
     remainingLockMillis: Long,
+    configuredPinLength: Int,
     onPinCreated: (String, Boolean) -> Unit,
     onPinVerified: (String) -> Unit,
     onBiometric: () -> Unit,
@@ -48,7 +49,7 @@ fun PinSecurityScreen(
             FilterChip(selected = length == 4, onClick = { length = 4; pin = ""; confirm = "" }, label = { Text("4 digits") })
             FilterChip(selected = length == 6, onClick = { length = 6; pin = ""; confirm = "" }, label = { Text("6 digits (recommended)") })
         }
-        OutlinedTextField(pin, { if (it.length <= (if (setup) length else 6) && it.all(Char::isDigit)) pin = it },
+        OutlinedTextField(pin, { if (it.length <= (if (setup) length else configuredPinLength) && it.all(Char::isDigit)) pin = it },
             label = { Text(if (setup) "New PIN" else "Security PIN") }, singleLine = true,
             visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             modifier = Modifier.fillMaxWidth())
@@ -72,7 +73,7 @@ fun PinSecurityScreen(
                 pin != confirm -> message = "The PINs do not match."
                 else -> onPinCreated(pin, useBiometric)
             } else onPinVerified(pin)
-        }, enabled = if (setup) pin.length == length && confirm.length == length else (pin.length == 4 || pin.length == 6) && remainingLockMillis <= 0,
+        }, enabled = if (setup) pin.length == length && confirm.length == length else pin.length == configuredPinLength && remainingLockMillis <= 0,
             modifier = Modifier.fillMaxWidth().height(52.dp)) { Text(if (setup) "Create secure PIN" else "Unlock LifeVault") }
         if (!setup && remainingLockMillis > 0)
             Text("Too many incorrect attempts. Try again in ${(remainingLockMillis + 999) / 1000} seconds.", color = Color(0xFFFFA2A2))
