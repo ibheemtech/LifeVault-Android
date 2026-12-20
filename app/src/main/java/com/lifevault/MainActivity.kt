@@ -181,6 +181,20 @@ private fun Dashboard(
     onLogout: () -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    var matchingVaultFiles by remember { mutableStateOf<List<VaultFileInfo>>(emptyList()) }
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.isBlank()) {
+            matchingVaultFiles = emptyList()
+        } else {
+            matchingVaultFiles = runCatching {
+                val folders = EncryptedFileStore.listFolders(context)
+                folders.flatMap { EncryptedFileStore.listFiles(context, it.id) }
+                    .filter { it.name.contains(searchQuery, ignoreCase = true) }
+                    .take(8)
+            }.getOrDefault(emptyList())
+        }
+    }
     val modules = listOf(
         VaultModule("Files", "Private documents", Icons.Rounded.Folder),
         VaultModule("Passwords", "Secure credentials", Icons.Rounded.Lock),
@@ -244,8 +258,32 @@ private fun Dashboard(
                 it.title.contains(searchQuery, ignoreCase = true) ||
                     it.subtitle.contains(searchQuery, ignoreCase = true)
             }
+            if (searchQuery.isNotBlank()) {
+                Text("Matching encrypted files", color = foreground, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                if (matchingVaultFiles.isEmpty()) {
+                    Text("No matching saved files found.", color = muted, style = MaterialTheme.typography.bodySmall)
+                } else {
+                    matchingVaultFiles.forEach { file ->
+                        Card(
+                            onClick = { onModule("Files") },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = surface)
+                        ) {
+                            Row(Modifier.fillMaxWidth().padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.InsertDriveFile, null, tint = Color(0xFF8B9CFF))
+                                Spacer(Modifier.width(9.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(file.name, color = foreground, maxLines = 1)
+                                    Text("Encrypted vault file", color = muted, style = MaterialTheme.typography.labelSmall)
+                                }
+                                Icon(Icons.Rounded.ChevronRight, null, tint = muted)
+                            }
+                        }
+                    }
+                }
+            }
             Text(
-                if (searchQuery.isBlank()) "Your spaces" else "Search results (" + visibleModules.size + ")",
+                if (searchQuery.isBlank()) "Your spaces" else "Matching spaces (" + visibleModules.size + ")",
                 color = foreground, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold
             )
             LazyVerticalGrid(
