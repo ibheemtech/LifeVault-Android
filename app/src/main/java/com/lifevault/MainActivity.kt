@@ -8,7 +8,6 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -96,6 +95,12 @@ private fun LifeVaultApp() {
         BiometricManager.from(activityContext).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_WEAK) == BiometricManager.BIOMETRIC_SUCCESS
     }
     val appScope = rememberCoroutineScope()
+    var darkMode by remember { mutableStateOf(preferences.getBoolean("dark_mode", true)) }
+    var selectedModule by remember { mutableStateOf<String?>(null) }
+    var backgroundStyle by remember { mutableStateOf(preferences.getString("background_style", "Midnight") ?: "Midnight") }
+    var selectedIcon by remember { mutableStateOf(preferences.getString("launcher_icon", "blue") ?: "blue") }
+    var splashEnabled by remember { mutableStateOf(preferences.getBoolean("splash_enabled", true)) }
+    var showSplash by remember { mutableStateOf(splashEnabled) }
     SideEffect {
         (activityContext as? MainActivity)?.appBackgroundCallback = {
             if (unlockedToken != null) {
@@ -111,12 +116,6 @@ private fun LifeVaultApp() {
             lockRemaining = VaultSessionSecurity.remainingLockMillis(activityContext)
         }
     }
-    var darkMode by remember { mutableStateOf(preferences.getBoolean("dark_mode", true)) }
-    var selectedModule by remember { mutableStateOf<String?>(null) }
-    var backgroundStyle by remember { mutableStateOf(preferences.getString("background_style", "Midnight") ?: "Midnight") }
-    var selectedIcon by remember { mutableStateOf(preferences.getString("launcher_icon", "blue") ?: "blue") }
-    var splashEnabled by remember { mutableStateOf(preferences.getBoolean("splash_enabled", true)) }
-    var showSplash by remember { mutableStateOf(splashEnabled) }
     LaunchedEffect(Unit) { if (splashEnabled) { kotlinx.coroutines.delay(1900); showSplash = false } }
 
     val background = when (backgroundStyle) {
@@ -168,6 +167,7 @@ private fun LifeVaultApp() {
                         }
                     },
                     onLogout = {
+                        savedSession?.token?.let { oldToken -> appScope.launch { AuthApi.logout(oldToken) } }
                         VaultSessionSecurity.clearSession(activityContext)
                         savedSession = null
                         unlockedToken = null
