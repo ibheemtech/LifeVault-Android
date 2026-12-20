@@ -12,13 +12,14 @@ import androidx.core.app.NotificationManagerCompat
 
 object LifeVaultReminderScheduler {
  private const val CHANNEL="lifevault_calendar_reminders"
+ private fun stableId(id:String):Int = id.replace("-","").take(8).toLongOrNull(16)?.toInt() ?: stableId(id)
  const val EXTRA_ID="reminder_id"
  const val EXTRA_TITLE="reminder_title"
  const val EXTRA_DETAILS="reminder_details"
  const val EXTRA_ADVANCE="reminder_advance"
  fun schedule(c:Context,item:VaultReminder){
   val manager=c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-  scheduleOne(c,manager,item,item.dueAt,false,item.id.hashCode())
+  scheduleOne(c,manager,item,item.dueAt,false,stableId(item.id))
   if(item.remindBeforeMinutes>0){
    val alertAt=item.dueAt-item.remindBeforeMinutes*60_000L
    if(alertAt>System.currentTimeMillis())scheduleOne(c,manager,item,alertAt,true,item.id.hashCode() xor 0x5A5A5A5A)
