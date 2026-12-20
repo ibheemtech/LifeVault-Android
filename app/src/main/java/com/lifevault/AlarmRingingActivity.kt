@@ -103,7 +103,7 @@ class AlarmRingingActivity : Activity() {
             val now = java.util.Calendar.getInstance()
             TimePickerDialog(this, { _, hour, minute ->
                 LifeVaultAlarm.saveAndSchedule(this, alarmId, hour, minute, alarmLabel)
-                sendAlarmAction(LifeVaultAlarm.ACTION_STOP)
+                stopCurrentAlarm()
                 finish()
             }, now.get(java.util.Calendar.HOUR_OF_DAY), now.get(java.util.Calendar.MINUTE),
                 android.text.format.DateFormat.is24HourFormat(this)).show()
