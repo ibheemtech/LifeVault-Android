@@ -160,7 +160,8 @@ fun SettingsScreen(
                 }
             }
         }
-        BackupRestoreSection()\n        Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = card)) {
+        BackupRestoreSection()
+        Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = card)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Account & security", color = text, fontWeight = FontWeight.Bold)
                 Text("Signed in as $accountEmail", color = muted, style = MaterialTheme.typography.bodySmall)
