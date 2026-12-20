@@ -32,7 +32,9 @@ fun BackupRestoreSection() {
                 busy = true
                 status = "Encrypting your LifeVault backup…"
                 try {
-                    LifeVaultBackup.export(context, uri, password.toCharArray())
+                    val secret = password.toCharArray()
+                    try { LifeVaultBackup.export(context, uri, secret) }
+                    finally { secret.fill('\\u0000') }
                     status = "Encrypted backup exported successfully."
                 } catch (error: Exception) {
                     status = error.message ?: "Backup export failed."
@@ -55,7 +57,9 @@ fun BackupRestoreSection() {
                 busy = true
                 status = "Checking and restoring your encrypted backup…"
                 try {
-                    val count = LifeVaultBackup.restore(context, uri, password.toCharArray())
+                    val secret = password.toCharArray()
+                    val count = try { LifeVaultBackup.restore(context, uri, secret) }
+                    finally { secret.fill('\\u0000') }
                     status = "Restore completed. $count backup items were restored. Reopen the affected sections to refresh their contents."
                 } catch (error: Exception) {
                     status = error.message ?: "Backup restore failed."
@@ -76,7 +80,7 @@ fun BackupRestoreSection() {
             Modifier.fillMaxWidth().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(11.dp)
         ) {
-            Icon(Icons.Rounded.EnhancedEncryption, contentDescription = null)
+            Icon(Icons.Rounded.Lock, contentDescription = null)
             Text("Backup & restore", style = MaterialTheme.typography.titleMedium)
             Text(
                 "Move your encrypted LifeVault files, diary, notes, passwords, finance records, recordings, captures, calendar data and private folders to another device.",
