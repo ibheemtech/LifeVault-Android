@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import com.lifevault.security.EncryptedFileStore
@@ -242,8 +243,8 @@ private fun PinSetupScreen(darkMode: Boolean, foreground: Color, muted: Color, s
     var confirm by remember { mutableStateOf("") }
     var biometric by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("A 6-digit PIN is recommended.") }
-    Column(Modifier.fillMaxSize().background(if (darkMode) Color(0xFF090D18) else Color(0xFFF2F5FB)).padding(22.dp), verticalArrangement = Arrangement.Center) {
-        Card(shape = RoundedCornerShape(25.dp), colors = CardDefaults.cardColors(containerColor = surface)) {
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(if (darkMode) listOf(Color(0xFF080D1B), Color(0xFF19284A), Color(0xFF080D1B)) else listOf(Color(0xFFF5F7FC), Color(0xFFE5ECF8)))).padding(22.dp), verticalArrangement = Arrangement.Center) {
+        Card(shape = RoundedCornerShape(30.dp), colors = CardDefaults.cardColors(containerColor = surface), elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)) {
             Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
                 Icon(Icons.Rounded.Security, null, tint = Color(0xFF8B9CFF), modifier = Modifier.size(34.dp))
                 Text("Secure your LifeVault", color = foreground, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -252,8 +253,8 @@ private fun PinSetupScreen(darkMode: Boolean, foreground: Color, muted: Color, s
                     FilterChip(selected = length == 4, onClick = { length = 4; pin = ""; confirm = ""; message = "4 digits are less secure." }, label = { Text("4 digits") })
                     FilterChip(selected = length == 6, onClick = { length = 6; pin = ""; confirm = ""; message = "6 digits recommended." }, label = { Text("6 digits") })
                 }
-                OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(length) }, label = { Text("Create PIN") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(confirm, { confirm = it.filter(Char::isDigit).take(length) }, label = { Text("Confirm PIN") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(length) }, label = { Text("Create security PIN") }, leadingIcon = { Icon(Icons.Rounded.Lock, null) }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
+                OutlinedTextField(confirm, { confirm = it.filter(Char::isDigit).take(length) }, label = { Text("Confirm security PIN") }, leadingIcon = { Icon(Icons.Rounded.Security, null) }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Enable fingerprint / face unlock", color = foreground)
@@ -297,7 +298,7 @@ private fun PinUnlockScreen(darkMode: Boolean, foreground: Color, muted: Color, 
                 Icon(Icons.Rounded.Lock, null, tint = Color(0xFF8B9CFF), modifier = Modifier.size(36.dp))
                 Text("Welcome back", color = foreground, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Text("Your encrypted session is saved on this device.", color = muted)
-                OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(AppSecurityStore.pinLength(context)) }, label = { Text("LifeVault PIN") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(AppSecurityStore.pinLength(context)) }, label = { Text("Security PIN") }, leadingIcon = { Icon(Icons.Rounded.Lock, null) }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
                 Button(enabled = !busy && pin.length == AppSecurityStore.pinLength(context), onClick = {
                     scope.launch {
                         busy = true
@@ -374,6 +375,8 @@ private fun AuthScreen(
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
+    var revealPassword by remember { mutableStateOf(false) }
+    var revealConfirmPassword by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Sign in to access your private space.") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -389,20 +392,20 @@ private fun AuthScreen(
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("LifeVault", color = foreground, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Text("Your life. Securely organised.", color = muted, style = MaterialTheme.typography.bodySmall)
+                Text("LIFEvault", color = foreground, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text("YOUR LIFE. YOUR PRIVATE SPACE.", color = muted, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
             }
             Switch(checked = darkMode, onCheckedChange = onTheme)
         }
         Spacer(Modifier.height(30.dp))
-        Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = surface)) {
+        Card(shape = RoundedCornerShape(30.dp), colors = CardDefaults.cardColors(containerColor = surface), elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)) {
             Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-                Text(if (isRegister) "Create your account" else "Welcome back", color = foreground, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(if (isRegister) "Create your secure account" else "Welcome back", color = foreground, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Text(if (isRegister) "Create your LifeVault login." else "Sign in to continue to your vault.", color = muted)
-                OutlinedTextField(email, { email = it }, label = { Text("Email address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(password, { password = it }, label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(email, { email = it }, label = { Text("Email address") }, leadingIcon = { Icon(Icons.Rounded.Email, null) }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
+                OutlinedTextField(password, { password = it }, label = { Text("Password") }, leadingIcon = { Icon(Icons.Rounded.Lock, null) }, trailingIcon = { IconButton(onClick = { revealPassword = !revealPassword }) { Icon(if (revealPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, "Show or hide password") } }, singleLine = true, visualTransformation = if (revealPassword) VisualTransformation.None else PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
                 if (isRegister) {
-                    OutlinedTextField(confirmPassword, { confirmPassword = it }, label = { Text("Confirm password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(confirmPassword, { confirmPassword = it }, label = { Text("Confirm password") }, trailingIcon = { IconButton(onClick = { revealConfirmPassword = !revealConfirmPassword }) { Icon(if (revealConfirmPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, "Show or hide password") } }, singleLine = true, visualTransformation = if (revealConfirmPassword) VisualTransformation.None else PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
                     Text("Use at least 12 characters.", color = muted, style = MaterialTheme.typography.bodySmall)
                 }
                 Button(
