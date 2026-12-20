@@ -178,6 +178,7 @@ private fun Dashboard(
     onModule: (String) -> Unit,
     onLogout: () -> Unit
 ) {
+    var searchQuery by remember { mutableStateOf("") }
     val modules = listOf(
         VaultModule("Files", "Private documents", Icons.Rounded.Folder),
         VaultModule("Passwords", "Secure credentials", Icons.Rounded.Lock),
@@ -186,6 +187,7 @@ private fun Dashboard(
         VaultModule("Camera", "Private captures", Icons.Rounded.PhotoCamera),
         VaultModule("Recorder", "Voice recordings", Icons.Rounded.Mic),
         VaultModule("Calendar", "Plans and reminders", Icons.Rounded.CalendarMonth),
+        VaultModule("Alarms", "Wake-up and timed alerts", Icons.Rounded.Alarm),
         VaultModule("Scanner", "Scan documents", Icons.Rounded.QrCodeScanner)
     )
     Scaffold(
@@ -220,7 +222,30 @@ private fun Dashboard(
                     Text(email, color = Color(0xFFD2DAF0), style = MaterialTheme.typography.bodySmall)
                 }
             }
-            Text("Your spaces", color = foreground, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                placeholder = { Text("Search all LifeVault spaces…") },
+                leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = "Search") },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        IconButton(onClick = { searchQuery = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear search")
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(16.dp)
+            )
+            val visibleModules = modules.filter {
+                it.title.contains(searchQuery, ignoreCase = true) ||
+                    it.subtitle.contains(searchQuery, ignoreCase = true)
+            }
+            Text(
+                if (searchQuery.isBlank()) "Your spaces" else "Search results (" + visibleModules.size + ")",
+                color = foreground, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold
+            )
             LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
                 modifier = Modifier.weight(1f),
@@ -228,7 +253,7 @@ private fun Dashboard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(modules) { module ->
+                items(visibleModules) { module ->
                     Card(
                         onClick = { onModule(module.title) },
                         shape = RoundedCornerShape(22.dp),
