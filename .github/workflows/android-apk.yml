@@ -1,5 +1,7 @@
 name: Build LifeVault Android APK
 
+# Rebuild trigger for the latest verified LifeVault source.
+
 on:
   pull_request:
     branches: [ main ]
