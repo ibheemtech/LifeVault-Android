@@ -27,6 +27,8 @@ fun SettingsScreen(
     onIcon: (String) -> Unit,
     splashEnabled: Boolean,
     onSplash: (Boolean) -> Unit,
+    biometricEnabled: Boolean,
+    onBiometric: (Boolean) -> Unit,
     onBack: () -> Unit
 ) {
     val page = if (darkMode) Color(0xFF090D18) else Color(0xFFF2F5FB)
@@ -117,7 +119,16 @@ fun SettingsScreen(
                 Switch(checked = splashEnabled, onCheckedChange = onSplash)
             }
         }
-        Text("Your appearance, icon choice and welcome-animation preference are saved on this device.", color = muted, style = MaterialTheme.typography.labelSmall)
+        Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = card)) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Biometric unlock", color = text, fontWeight = FontWeight.Bold)
+                    Text("Use fingerprint or supported face unlock after the app PIN. PIN remains available as a fallback.", color = muted, style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(checked = biometricEnabled, onCheckedChange = onBiometric)
+            }
+        }
+        Text("Your appearance, security and welcome-animation preferences are saved on this device.", color = muted, style = MaterialTheme.typography.labelSmall)
         Spacer(Modifier.height(12.dp))
     }
 }
