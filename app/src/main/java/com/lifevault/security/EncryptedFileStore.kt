@@ -10,7 +10,8 @@ import java.io.DataOutputStream
 import java.io.File
 import java.util.UUID
 
-data class VaultFileInfo(val id: String, val name: String, val size: Long)
+data class VaultFileInfo(val id: String, val name: String, val size: Long, val folderId: String = "root")
+data class VaultFolderInfo(val id: String, val name: String)
 
 object EncryptedFileStore {
     private const val MAX_FILE_BYTES = 25 * 1024 * 1024
@@ -22,12 +23,48 @@ object EncryptedFileStore {
             check(exists() || mkdirs()) { "Could not create the encrypted vault folder." }
         }
 
-    private fun vaultFile(context: Context, id: String): File {
-        require(id.matches(Regex("[0-9a-fA-F-]{36}"))) { "Invalid vault file identifier." }
-        return File(directory(context), "$id.lvf")
+    private const val ROOT_FOLDER = "root"
+    private fun foldersDirectory(context: Context): File =
+        File(directory(context), "folders").apply { check(exists() || mkdirs()) }
+
+    private fun folderDirectory(context: Context, folderId: String): File {
+        require(folderId == ROOT_FOLDER || folderId.matches(Regex("[0-9a-fA-F-]{36}"))) { "Invalid folder identifier." }
+        if (folderId == ROOT_FOLDER) return directory(context)
+        return File(foldersDirectory(context), folderId).apply { check(exists() || mkdirs()) }
     }
 
-    suspend fun importFile(context: Context, uri: Uri): VaultFileInfo = withContext(Dispatchers.IO) {
+    suspend fun listFolders(context: Context): List<VaultFolderInfo> = withContext(Dispatchers.IO) {
+        val folders = foldersDirectory(context).listFiles { f -> f.isDirectory }.orEmpty().mapNotNull { dir ->
+            runCatching {
+                val name = File(dir, ".foldername").readText(Charsets.UTF_8)
+                require(name.isNotBlank() && name.length <= 60)
+                VaultFolderInfo(dir.name, name)
+            }.getOrNull()
+        }
+        listOf(VaultFolderInfo(ROOT_FOLDER, "All files")) + folders.sortedBy { it.name.lowercase() }
+    }
+
+    suspend fun createFolder(context: Context, name: String): VaultFolderInfo = withContext(Dispatchers.IO) {
+        val clean = name.trim()
+        require(clean.isNotEmpty() && clean.length <= 60) { "Folder names must be 1–60 characters." }
+        val id = UUID.randomUUID().toString()
+        val dir = File(foldersDirectory(context), id)
+        check(dir.mkdir()) { "Could not create the folder." }
+        try {
+            File(dir, ".foldername").writeText(clean, Charsets.UTF_8)
+        } catch (error: Throwable) {
+            dir.deleteRecursively()
+            throw error
+        }
+        VaultFolderInfo(id, clean)
+    }
+
+    private fun vaultFile(context: Context, id: String, folderId: String = ROOT_FOLDER): File {
+        require(id.matches(Regex("[0-9a-fA-F-]{36}"))) { "Invalid vault file identifier." }
+        return File(folderDirectory(context, folderId), "$id.lvf")
+    }
+
+    suspend fun importFile(context: Context, uri: Uri, folderId: String = ROOT_FOLDER): VaultFileInfo = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
         val displayName = resolver.query(
             uri,
@@ -70,7 +107,7 @@ object EncryptedFileStore {
 
         val encrypted = VaultCrypto.encrypt(plain)
         val id = UUID.randomUUID().toString()
-        val folder = directory(context)
+        val folder = folderDirectory(context, folderId)
         val target = File(folder, "$id.lvf")
         val temporary = File(folder, "$id.tmp")
         try {
@@ -83,11 +120,11 @@ object EncryptedFileStore {
         } finally {
             if (temporary.exists()) temporary.delete()
         }
-        VaultFileInfo(id, displayName, bytes.size.toLong())
+        VaultFileInfo(id, displayName, bytes.size.toLong(), folderId)
     }
 
-    suspend fun listFiles(context: Context): List<VaultFileInfo> = withContext(Dispatchers.IO) {
-        directory(context).listFiles { file -> file.extension == "lvf" }
+    suspend fun listFiles(context: Context, folderId: String = ROOT_FOLDER): List<VaultFileInfo> = withContext(Dispatchers.IO) {
+        folderDirectory(context, folderId).listFiles { file -> file.extension == "lvf" }
             .orEmpty()
             .mapNotNull { file ->
                 runCatching {
@@ -107,15 +144,15 @@ object EncryptedFileStore {
                         val size = data.readLong()
                         require(size in 0..MAX_FILE_BYTES.toLong())
                         require(data.available().toLong() == size)
-                        VaultFileInfo(file.nameWithoutExtension, name, size)
+                        VaultFileInfo(file.nameWithoutExtension, name, size, folderId)
                     }
                 }.getOrNull()
             }
             .sortedBy { it.name.lowercase() }
     }
 
-    suspend fun exportFile(context: Context, id: String, destination: Uri) = withContext(Dispatchers.IO) {
-        val file = vaultFile(context, id)
+    suspend fun exportFile(context: Context, id: String, destination: Uri, folderId: String = ROOT_FOLDER) = withContext(Dispatchers.IO) {
+        val file = vaultFile(context, id, folderId)
         require(file.isFile) { "This vault file no longer exists." }
         val raw = file.readBytes()
         require(raw.size > IV_BYTES) { "The encrypted file is damaged." }
@@ -140,8 +177,8 @@ object EncryptedFileStore {
         }
     }
 
-    suspend fun deleteFile(context: Context, id: String) = withContext(Dispatchers.IO) {
-        val file = vaultFile(context, id)
+    suspend fun deleteFile(context: Context, id: String, folderId: String = ROOT_FOLDER) = withContext(Dispatchers.IO) {
+        val file = vaultFile(context, id, folderId)
         if (file.exists()) check(file.delete()) { "Could not delete the encrypted file." }
     }
 }
