@@ -2,6 +2,7 @@ package com.lifevault.security
 
 import android.content.Context
 import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -175,6 +176,44 @@ object EncryptedFileStore {
             context.contentResolver.openOutputStream(destination)?.use { it.write(bytes) }
                 ?: error("Could not save the decrypted file.")
         }
+    }
+
+    suspend fun readFile(context: Context, id: String, folderId: String = ROOT_FOLDER): Pair<String, ByteArray> = withContext(Dispatchers.IO) {
+        val file = vaultFile(context, id, folderId)
+        require(file.isFile) { "This vault file no longer exists." }
+        val raw = file.readBytes()
+        require(raw.size > IV_BYTES) { "The encrypted file is damaged." }
+        val plain = VaultCrypto.decrypt(VaultCrypto.EncryptedPayload(raw.copyOfRange(0, IV_BYTES), raw.copyOfRange(IV_BYTES, raw.size)))
+        DataInputStream(plain.inputStream()).use { data ->
+            val nameLength = data.readInt()
+            require(nameLength in 1..MAX_NAME_BYTES)
+            val name = ByteArray(nameLength).also(data::readFully).toString(Charsets.UTF_8)
+            val size = data.readLong()
+            require(size in 0..MAX_FILE_BYTES.toLong() && data.available().toLong() == size)
+            name to ByteArray(size.toInt()).also(data::readFully)
+        }
+    }
+
+    suspend fun importFolder(context: Context, treeUri: Uri, destinationFolderId: String = ROOT_FOLDER): Int = withContext(Dispatchers.IO) {
+        val root = DocumentFile.fromTreeUri(context, treeUri) ?: error("Could not open the selected folder.")
+        require(root.isDirectory) { "Please select a folder." }
+        var imported = 0
+        suspend fun walk(directory: DocumentFile, targetFolderId: String, prefix: String) {
+            directory.listFiles().forEach { child ->
+                if (child.isDirectory) {
+                    val cleanName = child.name?.take(45)?.ifBlank { "Folder" } ?: "Folder"
+                    val displayName = (prefix + cleanName).take(60)
+                    val newFolder = createFolder(context, displayName)
+                    walk(child, newFolder.id, "")
+                } else if (child.isFile) {
+                    val uri = child.uri
+                    importFile(context, uri, targetFolderId)
+                    imported++
+                }
+            }
+        }
+        walk(root, destinationFolderId, "")
+        imported
     }
 
     suspend fun deleteFile(context: Context, id: String, folderId: String = ROOT_FOLDER) = withContext(Dispatchers.IO) {
