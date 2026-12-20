@@ -17,6 +17,7 @@ object AppSecurityStore {
     private const val PREFS = "lifevault_local_security"
     private const val SESSION = "encrypted_session"
     private const val PIN_DATA = "encrypted_pin_verifier"
+    private const val PIN_LENGTH = "pin_length"
     private const val FAILURES = "pin_failures"
     private const val LOCK_UNTIL = "pin_lock_until"
     private const val ITERATIONS = 250_000
@@ -51,6 +52,7 @@ object AppSecurityStore {
 
     fun clearSession(context: Context) { prefs(context).edit().remove(SESSION).apply() }
     fun hasPin(context: Context): Boolean = prefs(context).contains(PIN_DATA)
+    fun pinLength(context: Context): Int = prefs(context).getInt(PIN_LENGTH, 6)
 
     fun setPin(context: Context, pin: String) {
         require(pin.length == 4 || pin.length == 6)
@@ -59,6 +61,7 @@ object AppSecurityStore {
         val hash = derive(pin, salt)
         prefs(context).edit()
             .putString(PIN_DATA, seal(salt + hash))
+            .putInt(PIN_LENGTH, pin.length)
             .putInt(FAILURES, 0)
             .remove(LOCK_UNTIL)
             .apply()
