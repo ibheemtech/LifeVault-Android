@@ -15,35 +15,45 @@ object LifeVaultReminderScheduler {
  const val EXTRA_ID="reminder_id"
  const val EXTRA_TITLE="reminder_title"
  const val EXTRA_DETAILS="reminder_details"
+ const val EXTRA_ADVANCE="reminder_advance"
  fun schedule(c:Context,item:VaultReminder){
   val manager=c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-  val intent=Intent(c,LifeVaultReminderReceiver::class.java).apply{
-   putExtra(EXTRA_ID,item.id);putExtra(EXTRA_TITLE,item.title);putExtra(EXTRA_DETAILS,item.details)
+  scheduleOne(c,manager,item,item.dueAt,false,item.id.hashCode())
+  if(item.remindBeforeMinutes>0){
+   val alertAt=item.dueAt-item.remindBeforeMinutes*60_000L
+   if(alertAt>System.currentTimeMillis())scheduleOne(c,manager,item,alertAt,true,item.id.hashCode() xor 0x5A5A5A5A)
   }
-  val pi=PendingIntent.getBroadcast(c,item.id.hashCode(),intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-  manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,item.dueAt,pi)
+ }
+ private fun scheduleOne(c:Context,manager:AlarmManager,item:VaultReminder,at:Long,advance:Boolean,requestCode:Int){
+  val intent=Intent(c,LifeVaultReminderReceiver::class.java).apply{
+   putExtra(EXTRA_ID,item.id);putExtra(EXTRA_TITLE,item.title);putExtra(EXTRA_DETAILS,item.details);putExtra(EXTRA_ADVANCE,advance)
+  }
+  val pi=PendingIntent.getBroadcast(c,requestCode,intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+  manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,at,pi)
  }
  fun cancel(c:Context,id:String){
-  val intent=Intent(c,LifeVaultReminderReceiver::class.java)
-  val pi=PendingIntent.getBroadcast(c,id.hashCode(),intent,PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-  (c.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(pi)
+  val manager=c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+  listOf(id.hashCode(),id.hashCode() xor 0x5A5A5A5A).forEach{code->
+   val pi=PendingIntent.getBroadcast(c,code,Intent(c,LifeVaultReminderReceiver::class.java),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+   manager.cancel(pi);pi.cancel()
+  }
  }
- fun notify(c:Context,id:String,title:String,details:String){
+ fun notify(c:Context,id:String,title:String,details:String,advance:Boolean=false){
   if(Build.VERSION.SDK_INT>=26){
    val channel=NotificationChannel(CHANNEL,"LifeVault reminders",NotificationManager.IMPORTANCE_HIGH)
    (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
   }
-  val n=NotificationCompat.Builder(c,CHANNEL)
-   .setSmallIcon(android.R.drawable.ic_dialog_info)
-   .setContentTitle(title.ifBlank{"LifeVault reminder"})
-   .setContentText(details.ifBlank{"Your scheduled reminder is due."})
-   .setStyle(NotificationCompat.BigTextStyle().bigText(details.ifBlank{"Your scheduled reminder is due."}))
+  val message=details.ifBlank{"Your scheduled plan is due."}
+  val n=NotificationCompat.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info)
+   .setContentTitle(if(advance)"Coming up: $title" else title.ifBlank{"LifeVault reminder"})
+   .setContentText(if(advance)"This plan is approaching. $message" else message)
+   .setStyle(NotificationCompat.BigTextStyle().bigText(message))
    .setPriority(NotificationCompat.PRIORITY_HIGH).setAutoCancel(true).build()
-  try{NotificationManagerCompat.from(c).notify(id.hashCode(),n)}catch(_:SecurityException){}
+  try{NotificationManagerCompat.from(c).notify(id.hashCode()+(if(advance)1 else 0),n)}catch(_:SecurityException){}
  }
 }
 class LifeVaultReminderReceiver:BroadcastReceiver(){
  override fun onReceive(context:Context,intent:Intent){
-  LifeVaultReminderScheduler.notify(context,intent.getStringExtra(LifeVaultReminderScheduler.EXTRA_ID).orEmpty(),intent.getStringExtra(LifeVaultReminderScheduler.EXTRA_TITLE).orEmpty(),intent.getStringExtra(LifeVaultReminderScheduler.EXTRA_DETAILS).orEmpty())
+  LifeVaultReminderScheduler.notify(context,intent.getStringExtra(LifeVaultReminderScheduler.EXTRA_ID).orEmpty(),intent.getStringExtra(LifeVaultReminderScheduler.EXTRA_TITLE).orEmpty(),intent.getStringExtra(LifeVaultReminderScheduler.EXTRA_DETAILS).orEmpty(),intent.getBooleanExtra(LifeVaultReminderScheduler.EXTRA_ADVANCE,false))
  }
 }
