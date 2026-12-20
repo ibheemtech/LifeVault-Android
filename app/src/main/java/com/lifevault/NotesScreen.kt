@@ -1,7 +1,6 @@
 package com.lifevault
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -12,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.util.Date
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NotesScreen(onBack: () -> Unit) {
     val context = LocalContext.current
@@ -27,89 +28,164 @@ fun NotesScreen(onBack: () -> Unit) {
     var notes by remember { mutableStateOf<List<VaultNote>>(emptyList()) }
     var query by remember { mutableStateOf("") }
     var editing by remember { mutableStateOf<VaultNote?>(null) }
-    var creating by remember { mutableStateOf(false) }
+    var editorOpen by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
     var body by remember { mutableStateOf("") }
-    var status by remember { mutableStateOf("Notes are encrypted locally on this device.") }
+    var status by remember { mutableStateOf("Your notes are encrypted on this device.") }
     var busy by remember { mutableStateOf(false) }
 
-    fun refresh() { scope.launch { notes = runCatching { EncryptedNoteStore.list(context) }.getOrDefault(emptyList()) } }
+    fun refresh() {
+        scope.launch {
+            runCatching { EncryptedNoteStore.list(context) }
+                .onSuccess { notes = it; status = if (it.isEmpty()) "Your private notebook is ready." else "${it.size} secure note(s) loaded." }
+                .onFailure { status = "Could not read your notes: ${it.message ?: "storage error"}" }
+        }
+    }
+    fun newNote() { editing = null; title = ""; body = ""; editorOpen = true }
+    fun addMarkup(prefix: String, suffix: String = "") {
+        body = if (body.isBlank()) prefix + suffix else body + "\n" + prefix + suffix
+    }
     LaunchedEffect(Unit) { refresh() }
     val visible = notes.filter { it.title.contains(query, true) || it.body.contains(query, true) }
 
-    Column(Modifier.fillMaxSize().background(Color(0xFF090D18)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back", tint = Color.White) }
-            Column(Modifier.weight(1f)) {
-                Text("Private Notes", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("${notes.size} encrypted notes", color = Color(0xFFA6B2C8), style = MaterialTheme.typography.labelSmall)
+    if (editorOpen) {
+        Column(
+            Modifier.fillMaxSize().background(Color(0xFF090D18)).padding(horizontal = 18.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { editorOpen = false }) { Icon(Icons.Rounded.ArrowBack, "Back", tint = Color.White) }
+                Column(Modifier.weight(1f)) {
+                    Text(if (editing == null) "New document" else "Edit document", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("Private • Encrypted on this device", color = Color(0xFF9EAEFF), style = MaterialTheme.typography.labelSmall)
+                }
+                Icon(Icons.Rounded.Lock, null, tint = Color(0xFF9EAEFF))
             }
-            FilledTonalIconButton(onClick = { editing = null; title = ""; body = ""; creating = true }) {
-                Icon(Icons.Rounded.Add, "New note")
+            OutlinedTextField(
+                value = title, onValueChange = { title = it.take(120) },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                placeholder = { Text("Untitled note") },
+                textStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold, color = Color.White),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                    focusedBorderColor = Color.Transparent, unfocusedBorderColor = Color.Transparent,
+                    cursorColor = Color(0xFF9EAEFF)
+                )
+            )
+            Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E))) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = { addMarkup("**", "**") }) { Icon(Icons.Rounded.FormatBold, "Bold", tint = Color.White) }
+                    IconButton(onClick = { addMarkup("_", "_") }) { Icon(Icons.Rounded.FormatItalic, "Italic", tint = Color.White) }
+                    IconButton(onClick = { addMarkup("# ") }) { Icon(Icons.Rounded.Title, "Heading", tint = Color.White) }
+                    IconButton(onClick = { addMarkup("• ") }) { Icon(Icons.Rounded.FormatListBulleted, "Bullet list", tint = Color.White) }
+                    IconButton(onClick = { addMarkup("> ") }) { Icon(Icons.Rounded.FormatQuote, "Quote", tint = Color.White) }
+                    Spacer(Modifier.weight(1f))
+                    Text("${body.length}/100000", color = Color(0xFF8996AE), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+            OutlinedTextField(
+                value = body, onValueChange = { body = it.take(100000) },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                placeholder = { Text("Start writing… capture an idea, a plan, or anything you want to remember.", color = Color(0xFF8996AE)) },
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color(0xFFE8EDFA)),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Color(0xFFE8EDFA), unfocusedTextColor = Color(0xFFE8EDFA),
+                    focusedBorderColor = Color(0xFF6479C9), unfocusedBorderColor = Color(0xFF34415F),
+                    cursorColor = Color(0xFF9EAEFF)
+                ),
+                shape = RoundedCornerShape(18.dp)
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedButton(onClick = { editorOpen = false }, modifier = Modifier.weight(1f), enabled = !busy) { Text("Cancel") }
+                Button(
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            runCatching { EncryptedNoteStore.save(context, editing?.id, title, body) }
+                                .onSuccess { status = "Note saved securely."; editorOpen = false; refresh() }
+                                .onFailure { status = it.message ?: "Could not save note." }
+                            busy = false
+                        }
+                    },
+                    enabled = !busy && title.isNotBlank(),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    else { Icon(Icons.Rounded.Lock, null); Spacer(Modifier.width(7.dp)); Text("Save note") }
+                }
+            }
+            if (editing != null) {
+                TextButton(onClick = {
+                    val id = editing!!.id
+                    scope.launch {
+                        runCatching { EncryptedNoteStore.delete(context, id) }
+                            .onSuccess { editorOpen = false; editing = null; status = "Note deleted."; refresh() }
+                            .onFailure { status = it.message ?: "Delete failed." }
+                    }
+                }) { Text("Delete this note", color = Color(0xFFFF9B9B)) }
             }
         }
-        OutlinedTextField(
-            value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
-            singleLine = true, placeholder = { Text("Search your notes") },
-            leadingIcon = { Icon(Icons.Rounded.Search, null) },
-            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear") } }
-        )
-        if (visible.isEmpty()) {
-            Text(if (notes.isEmpty()) "No notes yet. Tap + to create your first private note." else "No notes match your search.", color = Color(0xFFA6B2C8))
-        } else {
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp), contentPadding = PaddingValues(bottom = 12.dp)) {
-                items(visible, key = { it.id }) { note ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            editing = note; title = note.title; body = note.body; creating = true
-                        },
-                        shape = RoundedCornerShape(17.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E))
-                    ) {
-                        Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(note.title, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1)
-                                IconButton(onClick = {
-                                    scope.launch {
-                                        runCatching { EncryptedNoteStore.delete(context, note.id) }
-                                            .onSuccess { status = "Note deleted."; refresh() }
-                                            .onFailure { status = it.message ?: "Delete failed." }
-                                    }
-                                }) { Icon(Icons.Rounded.DeleteOutline, "Delete note", tint = Color(0xFFFF9B9B)) }
+    } else {
+        Column(Modifier.fillMaxSize().background(Color(0xFF090D18)).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onBack) { Icon(Icons.Rounded.ArrowBack, "Back", tint = Color.White) }
+                Column(Modifier.weight(1f)) {
+                    Text("Private Notebook", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("${notes.size} encrypted documents", color = Color(0xFFA6B2C8), style = MaterialTheme.typography.labelSmall)
+                }
+                FilledTonalIconButton(onClick = { newNote() }) { Icon(Icons.Rounded.Add, "New note") }
+            }
+            Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E))) {
+                Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF202F59), Color(0xFF151D2E)))).padding(17.dp)) {
+                    Text("YOUR THOUGHTS, YOUR SPACE", color = Color(0xFFB9C7FF), style = MaterialTheme.typography.labelSmall)
+                    Spacer(Modifier.height(5.dp))
+                    Text("A calmer place to think.", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("Create, organise and revisit your private notes.", color = Color(0xFFA6B2C8), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            OutlinedTextField(
+                value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
+                singleLine = true, placeholder = { Text("Search your notebook") },
+                leadingIcon = { Icon(Icons.Rounded.Search, null) },
+                trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Clear") } },
+                shape = RoundedCornerShape(16.dp)
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("RECENT NOTES", color = Color(0xFFA6B2C8), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { newNote() }) { Text("New note") }
+            }
+            if (visible.isEmpty()) {
+                Card(shape = RoundedCornerShape(18.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E))) {
+                    Column(Modifier.fillMaxWidth().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(Icons.Rounded.EditNote, null, tint = Color(0xFF9EAEFF), modifier = Modifier.size(38.dp))
+                        Text(if (notes.isEmpty()) "Your notebook is empty" else "No matching notes", color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text(if (notes.isEmpty()) "Create your first note and keep it safely in your vault." else "Try another search.", color = Color(0xFFA6B2C8), style = MaterialTheme.typography.bodySmall)
+                        if (notes.isEmpty()) Button(onClick = { newNote() }) { Text("Create first note") }
+                    }
+                }
+            } else {
+                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 14.dp)) {
+                    items(visible, key = { it.id }) { note ->
+                        Card(
+                            onClick = { editing = note; title = note.title; body = note.body; editorOpen = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E))
+                        ) {
+                            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(note.title, color = Color.White, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1)
+                                    Icon(Icons.Rounded.ChevronRight, null, tint = Color(0xFF9EAEFF))
+                                }
+                                Text(note.body.ifBlank { "No additional text" }, color = Color(0xFFA6B2C8), maxLines = 3, style = MaterialTheme.typography.bodyMedium)
+                                Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(note.updatedAt)), color = Color(0xFF8996AE), style = MaterialTheme.typography.labelSmall)
                             }
-                            Text(note.body.ifBlank { "No additional text" }, color = Color(0xFFA6B2C8), maxLines = 3, style = MaterialTheme.typography.bodySmall)
-                            Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(note.updatedAt)), color = Color(0xFF8996AE), style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
             }
+            Text(status, color = Color(0xFF8996AE), style = MaterialTheme.typography.labelSmall)
         }
-        Text(status, color = Color(0xFFA6B2C8), style = MaterialTheme.typography.labelSmall)
-        Text("Note titles and contents are encrypted before storage. They remain on this device; cloud sync and recovery are not enabled.", color = Color(0xFF8996AE), style = MaterialTheme.typography.labelSmall)
-    }
-
-    if (creating) {
-        AlertDialog(
-            onDismissRequest = { creating = false },
-            title = { Text(if (editing == null) "New private note" else "Edit note") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(value = title, onValueChange = { title = it.take(120) }, label = { Text("Title") }, singleLine = true)
-                    OutlinedTextField(value = body, onValueChange = { body = it.take(100000) }, label = { Text("Write your note") }, minLines = 5, maxLines = 9)
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = !busy && title.isNotBlank(), onClick = {
-                    scope.launch {
-                        busy = true
-                        runCatching { EncryptedNoteStore.save(context, editing?.id, title, body) }
-                            .onSuccess { status = "Note securely saved."; creating = false; refresh() }
-                            .onFailure { status = it.message ?: "Could not save note." }
-                        busy = false
-                    }
-                }) { Text(if (busy) "Saving…" else "Save") }
-            },
-            dismissButton = { TextButton(onClick = { creating = false }) { Text("Cancel") } }
-        )
     }
 }
