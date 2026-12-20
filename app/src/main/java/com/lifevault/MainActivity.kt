@@ -3,7 +3,7 @@ package com.lifevault
 import android.os.Bundle
 import android.content.ComponentName
 import android.content.pm.PackageManager
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
 import com.lifevault.security.EncryptedFileStore
 import com.lifevault.security.VaultFileInfo
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { LifeVaultApp() }
@@ -55,18 +55,40 @@ private data class VaultSearchMatch(val module: String, val title: String, val d
 
 @Composable
 private fun LifeVaultApp() {
-    val activityContext = LocalContext.current
-    val preferences = remember { activityContext.getSharedPreferences("lifevault_appearance", 0) }
+    val context = LocalContext.current
+    val host = context as? androidx.fragment.app.FragmentActivity
+    val preferences = remember { context.getSharedPreferences("lifevault_appearance", 0) }
     var token by remember { mutableStateOf<String?>(null) }
     var accountEmail by remember { mutableStateOf("") }
+    var initialized by remember { mutableStateOf(false) }
+    var pinSetup by remember { mutableStateOf(false) }
+    var locked by remember { mutableStateOf(false) }
+    var biometricEnabled by remember { mutableStateOf(preferences.getBoolean("biometric_unlock", false)) }
     var darkMode by remember { mutableStateOf(preferences.getBoolean("dark_mode", true)) }
     var selectedModule by remember { mutableStateOf<String?>(null) }
     var backgroundStyle by remember { mutableStateOf(preferences.getString("background_style", "Midnight") ?: "Midnight") }
     var selectedIcon by remember { mutableStateOf(preferences.getString("launcher_icon", "blue") ?: "blue") }
     var splashEnabled by remember { mutableStateOf(preferences.getBoolean("splash_enabled", true)) }
-    var showSplash by remember { mutableStateOf(splashEnabled) }
-    LaunchedEffect(Unit) { if (splashEnabled) { kotlinx.coroutines.delay(1900); showSplash = false } }
-
+    LaunchedEffect(Unit) {
+        val session = AppSecurityStore.loadSession(context)
+        if (session != null) {
+            accountEmail = session.first
+            token = session.second
+            pinSetup = !AppSecurityStore.hasPin(context)
+            locked = !pinSetup
+        }
+        initialized = true
+    }
+    DisposableEffect(host, token, pinSetup) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP && token != null && !pinSetup) {
+                locked = true
+                selectedModule = null
+            }
+        }
+        host?.lifecycle?.addObserver(observer)
+        onDispose { host?.lifecycle?.removeObserver(observer) }
+    }
     val background = when (backgroundStyle) {
         "Aurora" -> Color(0xFF071B26)
         "Sunset" -> Color(0xFF241326)
@@ -76,25 +98,66 @@ private fun LifeVaultApp() {
     val surface = if (darkMode) Color(0xFF151D2E) else Color.White
     val foreground = if (darkMode) Color(0xFFF4F7FF) else Color(0xFF172033)
     val muted = if (darkMode) Color(0xFFA6B2C8) else Color(0xFF65718A)
-
     MaterialTheme(colorScheme = if (darkMode) darkColorScheme() else lightColorScheme()) {
         Surface(Modifier.fillMaxSize(), color = background) {
-            if (token == null) {
-                AuthScreen(
+            when {
+                !initialized -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                token == null -> AuthScreen(
                     darkMode, { darkMode = it; preferences.edit().putBoolean("dark_mode", it).apply() }, foreground, muted, surface,
-                    onSignedIn = { email, accessToken -> accountEmail = email; token = accessToken }
+                    onSignedIn = { email, accessToken ->
+                        runCatching { AppSecurityStore.saveSession(context, email, accessToken) }.onSuccess {
+                            accountEmail = email
+                            token = accessToken
+                            pinSetup = !AppSecurityStore.hasPin(context)
+                            locked = false
+                        }
+                    }
                 )
-            } else {
-                Dashboard(
+                pinSetup -> PinSetupScreen(darkMode, foreground, muted, surface) { pin, useBiometric ->
+                    AppSecurityStore.setPin(context, pin)
+                    preferences.edit().putBoolean("biometric_unlock", useBiometric).apply()
+                    biometricEnabled = useBiometric
+                    pinSetup = false
+                    locked = false
+                }
+                locked -> PinUnlockScreen(
+                    darkMode, foreground, muted, surface, biometricEnabled,
+                    onUnlocked = { locked = false },
+                    onBiometric = {
+                        val activity = host
+                        if (activity == null) false else {
+                            val manager = androidx.biometric.BiometricManager.from(activity)
+                            if (manager.canAuthenticate(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK) != androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS) false
+                            else {
+                                val prompt = androidx.biometric.BiometricPrompt(activity, activity.mainExecutor,
+                                    object : androidx.biometric.BiometricPrompt.AuthenticationCallback() {
+                                        override fun onAuthenticationSucceeded(result: androidx.biometric.BiometricPrompt.AuthenticationResult) { locked = false }
+                                    })
+                                prompt.authenticate(androidx.biometric.BiometricPrompt.PromptInfo.Builder()
+                                    .setTitle("Unlock LifeVault")
+                                    .setSubtitle("Verify your identity to access your private vault")
+                                    .setNegativeButtonText("Use PIN")
+                                    .build())
+                                true
+                            }
+                        }
+                    }
+                )
+                else -> Dashboard(
                     darkMode, { darkMode = it }, foreground, muted, surface, accountEmail,
                     onModule = { selectedModule = it },
-                    onLogout = { token = null; accountEmail = ""; selectedModule = null },
+                    onLogout = {
+                        val oldToken = token
+                        AppSecurityStore.clearSession(context)
+                        token = null; accountEmail = ""; selectedModule = null
+                        pinSetup = false; locked = false
+                        if (oldToken != null) kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { AuthApi.logout(oldToken) }
+                    },
                     backgroundStyle = backgroundStyle,
                     onSettings = { selectedModule = "Settings" }
                 )
             }
         }
-        if (showSplash) LifeVaultSplash()
     }
     selectedModule?.let { module ->
         if (module == "Settings") {
@@ -104,44 +167,111 @@ private fun LifeVaultApp() {
                 backgroundStyle = backgroundStyle,
                 onBackground = { backgroundStyle = it; preferences.edit().putString("background_style", it).apply() },
                 selectedIcon = selectedIcon,
-                onIcon = { selectedIcon = it; preferences.edit().putString("launcher_icon", it).apply(); (activityContext as? MainActivity)?.applyLauncherIcon(it) },
+                onIcon = { selectedIcon = it; preferences.edit().putString("launcher_icon", it).apply(); (context as? MainActivity)?.applyLauncherIcon(it) },
                 splashEnabled = splashEnabled,
                 onSplash = { splashEnabled = it; preferences.edit().putBoolean("splash_enabled", it).apply() },
+                biometricEnabled = biometricEnabled,
+                onBiometric = { biometricEnabled = it; preferences.edit().putBoolean("biometric_unlock", it).apply() },
                 onBack = { selectedModule = null }
             )
-        } else if (module == "Files") {
-            FilesVaultScreen(onBack = { selectedModule = null })
-        } else if (module == "Alarms") {
-            AlarmScreen(onBack = { selectedModule = null })
-        } else if (module == "Diary") {
-            DiaryScreen(onBack = { selectedModule = null })
-        } else if (module == "Notes") {
-            NotesScreen(onBack = { selectedModule = null })
-        } else if (module == "Scanner") {
-            DocumentScannerScreen(onBack = { selectedModule = null })
-        } else if (module == "Recorder") {
-            VoiceRecorderScreen(onBack = { selectedModule = null })
-        } else if (module == "Camera") {
-            PrivateCameraScreen(onBack = { selectedModule = null })
-        } else if (module == "Calendar") {
-            CalendarScreen(onBack = { selectedModule = null })
-        } else if (module == "Finance") {
-            FinanceScreen(onBack = { selectedModule = null })
-        } else if (module == "Passwords") {
-            PasswordsScreen(onBack = { selectedModule = null })
-        } else if (module == "AI Assistant") {
-            LifeVaultAiScreen(onBack = { selectedModule = null })
-        } else {
-            AlertDialog(
-                onDismissRequest = { selectedModule = null },
-                title = { Text(module) },
-                text = { Text("This space is planned. We are building its secure functions next.") },
-                confirmButton = { TextButton(onClick = { selectedModule = null }) { Text("OK") } }
-            )
+        } else if (module == "Files") FilesVaultScreen(onBack = { selectedModule = null })
+        else if (module == "Alarms") AlarmScreen(onBack = { selectedModule = null })
+        else if (module == "Diary") DiaryScreen(onBack = { selectedModule = null })
+        else if (module == "Notes") NotesScreen(onBack = { selectedModule = null })
+        else if (module == "Scanner") DocumentScannerScreen(onBack = { selectedModule = null })
+        else if (module == "Recorder") VoiceRecorderScreen(onBack = { selectedModule = null })
+        else if (module == "Camera") PrivateCameraScreen(onBack = { selectedModule = null })
+        else if (module == "Calendar") CalendarScreen(onBack = { selectedModule = null })
+        else if (module == "Finance") FinanceScreen(onBack = { selectedModule = null })
+        else if (module == "Passwords") PasswordsScreen(onBack = { selectedModule = null })
+        else if (module == "AI Assistant") LifeVaultAiScreen(onBack = { selectedModule = null })
+        else AlertDialog(onDismissRequest = { selectedModule = null }, title = { Text(module) }, text = { Text("This space is planned. We are building its secure functions next.") }, confirmButton = { TextButton(onClick = { selectedModule = null }) { Text("OK") } })
+    }
+}
+
+@Composable
+private fun PinSetupScreen(darkMode: Boolean, foreground: Color, muted: Color, surface: Color, onSave: (String, Boolean) -> Unit) {
+    var length by remember { mutableIntStateOf(6) }
+    var pin by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var biometric by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("A 6-digit PIN is recommended.") }
+    Column(Modifier.fillMaxSize().background(if (darkMode) Color(0xFF090D18) else Color(0xFFF2F5FB)).padding(22.dp), verticalArrangement = Arrangement.Center) {
+        Card(shape = RoundedCornerShape(25.dp), colors = CardDefaults.cardColors(containerColor = surface)) {
+            Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+                Icon(Icons.Rounded.Security, null, tint = Color(0xFF8B9CFF), modifier = Modifier.size(34.dp))
+                Text("Secure your LifeVault", color = foreground, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("After this setup, use your PIN whenever you reopen the app. Your email and password will not be needed each time.", color = muted)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = length == 4, onClick = { length = 4; pin = ""; confirm = ""; message = "4 digits are less secure." }, label = { Text("4 digits") })
+                    FilterChip(selected = length == 6, onClick = { length = 6; pin = ""; confirm = ""; message = "6 digits recommended." }, label = { Text("6 digits") })
+                }
+                OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(length) }, label = { Text("Create PIN") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(confirm, { confirm = it.filter(Char::isDigit).take(length) }, label = { Text("Confirm PIN") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Enable fingerprint / face unlock", color = foreground)
+                        Text("Only works if supported and enrolled on this device.", color = muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = biometric, onCheckedChange = { biometric = it })
+                }
+                Text(message, color = muted, style = MaterialTheme.typography.bodySmall)
+                Button(onClick = {
+                    message = when {
+                        pin.length != length -> "Enter exactly " + length + " digits."
+                        pin != confirm -> "The PIN entries do not match."
+                        else -> { onSave(pin, biometric); "PIN saved." }
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { Text("Save PIN and continue") }
+            }
         }
     }
 }
 
+@Composable
+private fun PinUnlockScreen(darkMode: Boolean, foreground: Color, muted: Color, surface: Color, biometricEnabled: Boolean, onUnlocked: () -> Unit, onBiometric: () -> Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var pin by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("Enter your LifeVault PIN to unlock.") }
+    var busy by remember { mutableStateOf(false) }
+    var biometricAvailable by remember { mutableStateOf(false) }
+    LaunchedEffect(biometricEnabled) {
+        val host = context as? androidx.fragment.app.FragmentActivity
+        biometricAvailable = biometricEnabled && host != null &&
+            androidx.biometric.BiometricManager.from(host).canAuthenticate(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK) == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS
+    }
+    Column(Modifier.fillMaxSize().background(if (darkMode) Color(0xFF090D18) else Color(0xFFF2F5FB)).padding(22.dp), verticalArrangement = Arrangement.Center) {
+        Card(shape = RoundedCornerShape(25.dp), colors = CardDefaults.cardColors(containerColor = surface)) {
+            Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(13.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Rounded.Lock, null, tint = Color(0xFF8B9CFF), modifier = Modifier.size(36.dp))
+                Text("Welcome back", color = foreground, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text("Your encrypted session is saved on this device.", color = muted)
+                OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(6) }, label = { Text("LifeVault PIN") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+                Button(enabled = !busy && pin.length in 4..6, onClick = {
+                    scope.launch {
+                        busy = true
+                        val wait = AppSecurityStore.lockoutRemaining(context)
+                        if (wait > 0) message = "Too many attempts. Wait " + ((wait / 1000L) + 1) + " seconds."
+                        else if (AppSecurityStore.verifyPin(context, pin)) { AppSecurityStore.resetPinFailures(context); onUnlocked() }
+                        else { val delayMs = AppSecurityStore.recordPinFailure(context); message = if (delayMs > 0) "Incorrect PIN. Wait " + (delayMs / 1000L) + " seconds." else "Incorrect PIN. Try again." }
+                        pin = ""; busy = false
+                    }
+                }, modifier = Modifier.fillMaxWidth()) { if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Unlock") }
+                if (biometricAvailable) OutlinedButton(onClick = { onBiometric() }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Rounded.Fingerprint, null); Spacer(Modifier.width(8.dp)); Text("Use fingerprint / face")
+                }
+                Text(message, color = muted, style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = {
+                    val savedToken = AppSecurityStore.loadSession(context)?.second
+                    if (savedToken != null) scope.launch { AuthApi.logout(savedToken) }
+                    AppSecurityStore.clearAll(context)
+                    onUnlocked()
+                }) { Text("Sign out instead") }
+            }
+        }
+    }
+}
 @Composable
 private fun AuthScreen(
     darkMode: Boolean,
