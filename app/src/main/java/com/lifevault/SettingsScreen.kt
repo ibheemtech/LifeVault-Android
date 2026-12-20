@@ -29,6 +29,8 @@ fun SettingsScreen(
     onSplash: (Boolean) -> Unit,
     biometricEnabled: Boolean,
     onBiometric: (Boolean) -> Unit,
+    moduleLocks: Map<String, Boolean>,
+    onModuleLock: (String, Boolean) -> Unit,
     onBack: () -> Unit
 ) {
     val page = if (darkMode) Color(0xFF090D18) else Color(0xFFF2F5FB)
@@ -126,6 +128,21 @@ fun SettingsScreen(
                     Text("Use fingerprint or supported face unlock after the app PIN. PIN remains available as a fallback.", color = muted, style = MaterialTheme.typography.bodySmall)
                 }
                 Switch(checked = biometricEnabled, onCheckedChange = onBiometric)
+            }
+        }
+        Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = card)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Individual module locks", color = text, fontWeight = FontWeight.Bold)
+                Text("Require your LifeVault PIN before opening selected private spaces. Each module locks again when you leave it.", color = muted, style = MaterialTheme.typography.bodySmall)
+                moduleLocks.forEach { (name, enabled) ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(name, color = text)
+                            Text(if (enabled) "PIN required" else "No separate lock", color = muted, style = MaterialTheme.typography.labelSmall)
+                        }
+                        Switch(checked = enabled, onCheckedChange = { onModuleLock(name, it) })
+                    }
+                }
             }
         }
         Text("Your appearance, security and welcome-animation preferences are saved on this device.", color = muted, style = MaterialTheme.typography.labelSmall)
