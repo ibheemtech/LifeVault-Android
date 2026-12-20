@@ -3,6 +3,8 @@ package com.lifevault
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
@@ -10,10 +12,14 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class AlarmRingingActivity : Activity() {
     private var alarmId: Int = 0
     private var alarmLabel: String = "LifeVault alarm"
+    private lateinit var clockText: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -24,43 +30,84 @@ class AlarmRingingActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
             WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or
             WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED)
-        setFinishOnTouchOutside(false)
+        window.statusBarColor = Color.rgb(8, 13, 25)
+        window.navigationBarColor = Color.rgb(8, 13, 25)
         readIntent(intent)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(36, 48, 36, 48)
-            setBackgroundColor(Color.rgb(9, 13, 24))
+            setPadding(dp(30), dp(38), dp(30), dp(34))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.rgb(8, 13, 25), Color.rgb(17, 29, 51), Color.rgb(8, 13, 25)))
         }
-        root.addView(TextView(this).apply {
-            text = "LIFEVault"
-            textSize = 15f
-            setTextColor(Color.rgb(158, 174, 255))
+        val brand = TextView(this).apply {
+            text = "LIFEVault  /  WAKE-UP"
+            textSize = 12f
+            letterSpacing = .18f
+            setTextColor(Color.rgb(154, 177, 229))
             gravity = Gravity.CENTER
-        }, match())
-        root.addView(TextView(this).apply {
-            text = "ALARM"
-            textSize = 38f
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+        root.addView(brand, match())
+        val icon = TextView(this).apply {
+            text = "◷"
+            textSize = 62f
+            setTextColor(Color.rgb(142, 169, 255))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(32), 0, dp(10))
+        }
+        root.addView(icon, match())
+        clockText = TextView(this).apply {
+            text = SimpleDateFormat("h:mm", Locale.getDefault()).format(Date())
+            textSize = 62f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setPadding(0, 20, 0, 8)
-        }, match())
-        root.addView(TextView(this).apply {
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        }
+        root.addView(clockText, match())
+        val date = TextView(this).apply {
+            text = SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date())
+            textSize = 14f
+            setTextColor(Color.rgb(163, 177, 202))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(28))
+        }
+        root.addView(date, match())
+        val divider = android.view.View(this).apply { setBackgroundColor(Color.rgb(48, 65, 96)) }
+        val dividerParams = LinearLayout.LayoutParams(dp(54), dp(2)).apply { gravity = Gravity.CENTER; bottomMargin = dp(24) }
+        root.addView(divider, dividerParams)
+        val heading = TextView(this).apply {
+            text = "It’s time"
+            textSize = 25f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+        root.addView(heading, match())
+        val label = TextView(this).apply {
             text = alarmLabel
-            textSize = 22f
-            setTextColor(Color.WHITE)
+            textSize = 16f
+            setTextColor(Color.rgb(177, 191, 216))
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 36)
-        }, match())
-        root.addView(Button(this).apply {
-            text = "Snooze · 5 minutes"
-            setOnClickListener { sendAlarmAction(LifeVaultAlarm.ACTION_SNOOZE); finish() }
-        }, buttonParams())
-        root.addView(Button(this).apply {
-            text = "Stop alarm"
-            setOnClickListener { sendAlarmAction(LifeVaultAlarm.ACTION_STOP); finish() }
-        }, buttonParams())
+            setPadding(0, dp(8), 0, dp(42))
+        }
+        root.addView(label, match())
+        val snooze = makeButton("SNOOZE  ·  5 MINUTES", Color.rgb(74, 105, 178), Color.WHITE)
+        snooze.setOnClickListener { sendAlarmAction(LifeVaultAlarm.ACTION_SNOOZE); finish() }
+        root.addView(snooze, buttonParams())
+        val stop = makeButton("DISMISS ALARM", Color.rgb(32, 44, 65), Color.rgb(225, 233, 247))
+        stop.setOnClickListener { sendAlarmAction(LifeVaultAlarm.ACTION_STOP); finish() }
+        root.addView(stop, buttonParams().apply { topMargin = dp(12) })
+        val footer = TextView(this).apply {
+            text = "LIFEVault  •  PERSONAL TIME, PROTECTED"
+            textSize = 10f
+            letterSpacing = .12f
+            setTextColor(Color.rgb(106, 126, 160))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(38), 0, 0)
+        }
+        root.addView(footer, match())
         setContentView(root)
     }
 
@@ -83,11 +130,23 @@ class AlarmRingingActivity : Activity() {
         })
     }
 
-    private fun match() = LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-    )
+    private fun makeButton(textValue: String, color: Int, textColor: Int) = Button(this).apply {
+        text = textValue
+        textSize = 13f
+        letterSpacing = .06f
+        setTextColor(textColor)
+        isAllCaps = false
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(18).toFloat()
+            setColor(color)
+        }
+        minHeight = dp(58)
+        stateListAnimator = null
+    }
 
-    private fun buttonParams() = LinearLayout.LayoutParams(
-        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-    ).apply { topMargin = 14 }
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun match() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+    private fun buttonParams() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(58))
 }
