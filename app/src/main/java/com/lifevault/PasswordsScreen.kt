@@ -59,7 +59,15 @@ fun PasswordsScreen(onBack: () -> Unit) {
                                 if(item.website.isNotBlank()) Text(item.website,color=Color(0xFF9EAEFF),style=MaterialTheme.typography.labelSmall)
                             }
                             IconButton(onClick={clipboard.setText(AnnotatedString(item.password));status="Password copied to the system clipboard."}){Icon(Icons.Rounded.ContentCopy,"Copy password",tint=Color(0xFFB9C7FF))}
-                            IconButton(onClick={scope.launch { runCatching { EncryptedPasswordStore.delete(context,item.id) }.onSuccess{status="Login deleted.";refresh()}.onFailure{status=it.message?:"Delete failed."} })}{Icon(Icons.Rounded.DeleteOutline,"Delete",tint=Color(0xFFFF9B9B))}
+                            IconButton(onClick = {
+                                scope.launch {
+                                    runCatching { EncryptedPasswordStore.delete(context, item.id) }
+                                        .onSuccess { status = "Login deleted."; refresh() }
+                                        .onFailure { status = it.message ?: "Delete failed." }
+                                }
+                            }) {
+                                Icon(Icons.Rounded.DeleteOutline, "Delete", tint = Color(0xFFFF9B9B))
+                            }
                         }
                         Text("••••••••••••",color=Color(0xFF8996AE),style=MaterialTheme.typography.bodySmall)
                     }
