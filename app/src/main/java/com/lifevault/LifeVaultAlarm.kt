@@ -171,10 +171,7 @@ class LifeVaultAlarmActionReceiver : BroadcastReceiver() {
             }
             LifeVaultAlarm.ACTION_SNOOZE -> {
                 val label = intent.getStringExtra(LifeVaultAlarm.EXTRA_LABEL) ?: "LifeVault alarm"
-                context.startService(Intent(context, LifeVaultAlarmRingingService::class.java).apply {
-                    action = LifeVaultAlarm.ACTION_STOP
-                    putExtra(LifeVaultAlarm.EXTRA_ID, id)
-                })
+                context.stopService(Intent(context, LifeVaultAlarmRingingService::class.java))
                 NotificationManagerCompat.from(context).cancel(id)
                 LifeVaultAlarm.scheduleAfterDelay(context, id, label, 5 * 60 * 1000L)
             }
