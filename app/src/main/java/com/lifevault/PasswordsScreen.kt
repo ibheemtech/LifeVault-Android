@@ -1,5 +1,12 @@
 package com.lifevault
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.view.autofill.AutofillManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -36,8 +43,22 @@ fun PasswordsScreen(onBack: () -> Unit) {
     var note by remember { mutableStateOf("") }; var reveal by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Credentials are encrypted locally on this device.") }
     var busy by remember { mutableStateOf(false) }
+    var autofillEnabled by remember { mutableStateOf(false) }
     fun refresh(){ scope.launch { entries=runCatching { EncryptedPasswordStore.list(context) }.getOrDefault(emptyList()) } }
-    LaunchedEffect(Unit){refresh()}
+    fun refreshAutofillStatus() {
+        autofillEnabled = runCatching {
+            context.getSystemService(AutofillManager::class.java)?.hasEnabledAutofillServices() == true
+        }.getOrDefault(false)
+    }
+    LaunchedEffect(Unit){refresh();refreshAutofillStatus()}
+    val lifecycleOwner = context as? LifecycleOwner
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refreshAutofillStatus()
+        }
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+        onDispose { lifecycleOwner?.lifecycle?.removeObserver(observer) }
+    }
     val visible=entries.filter { it.title.contains(query,true)||it.username.contains(query,true)||it.website.contains(query,true) }
 
     Column(Modifier.fillMaxSize().background(Color(0xFF090D18)).padding(18.dp),verticalArrangement=Arrangement.spacedBy(13.dp)){
@@ -74,6 +95,23 @@ fun PasswordsScreen(onBack: () -> Unit) {
                 }
             }
         }
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Autofill for Chrome and apps", color=Color.White, fontWeight=FontWeight.SemiBold)
+                Text(if(autofillEnabled) "LifeVault is enabled as an Android autofill provider." else "LifeVault is not currently selected as your autofill provider.", color=if(autofillEnabled) Color(0xFF8FE0B0) else Color(0xFFFFC58A), style=MaterialTheme.typography.labelSmall)
+            }
+            TextButton(onClick={refreshAutofillStatus()}) { Text("Refresh") }
+        }
+        Button(onClick = {
+            runCatching {
+                context.startActivity(Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).setData(Uri.parse("package:" + context.packageName)))
+            }.onFailure { status = "Open Android Settings > Passwords and accounts > Autofill service, then select LifeVault." }
+        }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Rounded.AutoAwesome, null)
+            Spacer(Modifier.width(8.dp))
+            Text(if(autofillEnabled) "Autofill settings" else "Enable LifeVault Autofill")
+        }
+        Text("Once selected, LifeVault can offer saved usernames and passwords in Chrome websites and supported Android apps. Android displays the suggestion above the keyboard; tap a login to fill it. Compatible sign-in forms can also trigger Android's save-password prompt after login. Some apps and websites block or do not expose autofill fields, so no password manager can force autofill in every app.", color=Color(0xFFA6B2C8),style=MaterialTheme.typography.labelSmall)
         Text(status,color=Color(0xFFA6B2C8),style=MaterialTheme.typography.labelSmall)
         Text("Passwords are encrypted using the device-bound Android Keystore key. Clipboard contents may be visible to other apps; cloud sync and recovery are not enabled.",color=Color(0xFF8996AE),style=MaterialTheme.typography.labelSmall)
     }
@@ -84,7 +122,7 @@ fun PasswordsScreen(onBack: () -> Unit) {
             OutlinedTextField(title,{title=it.take(100)},label={Text("Account name")},singleLine=true)
             OutlinedTextField(username,{username=it.take(200)},label={Text("Username or email")},singleLine=true)
             OutlinedTextField(password,{password=it.take(2048)},label={Text("Password")},singleLine=true,visualTransformation=if(reveal)VisualTransformation.None else PasswordVisualTransformation(),trailingIcon={IconButton(onClick={reveal=!reveal}){Icon(if(reveal)Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,"Show or hide password")}})
-            OutlinedTextField(website,{website=it.take(200)},label={Text("Website (optional)")},singleLine=true)
+            OutlinedTextField(website,{website=it.take(200)},label={Text("Website or app (optional)")},placeholder={Text("example.com or app://com.example.app")},singleLine=true)
             OutlinedTextField(note,{note=it.take(2000)},label={Text("Note (optional)")},minLines=2,maxLines=3)
         }},
         confirmButton={TextButton(enabled=!busy&&title.isNotBlank()&&password.isNotEmpty(),onClick={scope.launch{busy=true;runCatching{EncryptedPasswordStore.save(context,editing?.id,title,username,password,website,note)}.onSuccess{status="Login securely saved.";dialog=false;refresh()}.onFailure{status=it.message?:"Could not save login."};busy=false}}){Text(if(busy)"Saving…" else "Save")}},
