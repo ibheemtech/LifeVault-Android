@@ -54,10 +54,7 @@ private tailrec fun Context.findActivity():Activity?=when(this){is Activity->thi
      if(pdfUri!=null) EncryptedFileStore.importFile(context,pdfUri,"root")
      else{
       require(imageUris.isNotEmpty()){"The scanner did not return any pages."}
-      imageUris.forEachIndexed{index,uri->
-       val copy=FileNameProvider.create(context,"Scanned_page_${System.currentTimeMillis()}_${index+1}.jpg")
-       EncryptedFileStore.importFile(context,uri,"root")
-      }
+      imageUris.forEach{uri-> EncryptedFileStore.importFile(context,uri,"root") }
       null
      }
     }.onSuccess{status=if(it!=null)"Scanned PDF encrypted and saved in Files." else "Scanned pages encrypted and saved in Files.";refreshScanner(context,{scans=it})}
@@ -110,7 +107,4 @@ private tailrec fun Context.findActivity():Activity?=when(this){is Activity->thi
 }
 private suspend fun refreshScanner(context:Context,onResult:(List<VaultFileInfo>)->Unit){
  runCatching{EncryptedFileStore.listFiles(context,"root")}.onSuccess{files->onResult(files.filter{it.name.startsWith("scan",true)||it.name.startsWith("document",true)||it.name.startsWith("Scanned",true)}.take(12))}
-}
-private object FileNameProvider{
- fun create(context:Context,name:String)=java.io.File(context.cacheDir,name)
 }
