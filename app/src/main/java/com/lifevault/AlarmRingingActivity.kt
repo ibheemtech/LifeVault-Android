@@ -1,6 +1,7 @@
 package com.lifevault
 
 import android.app.Activity
+import android.app.TimePickerDialog
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -96,9 +97,20 @@ class AlarmRingingActivity : Activity() {
         val snooze = makeButton("SNOOZE  ·  5 MINUTES", Color.rgb(74, 105, 178), Color.WHITE)
         snooze.setOnClickListener { sendAlarmAction(LifeVaultAlarm.ACTION_SNOOZE); finish() }
         root.addView(snooze, buttonParams())
+        val changeTime = makeButton("CHANGE ALARM TIME", Color.rgb(28, 43, 68), Color.rgb(190, 207, 244))
+        changeTime.setOnClickListener {
+            val now = java.util.Calendar.getInstance()
+            TimePickerDialog(this, { _, hour, minute ->
+                LifeVaultAlarm.saveAndSchedule(this, alarmId, hour, minute, alarmLabel)
+                sendAlarmAction(LifeVaultAlarm.ACTION_STOP)
+                finish()
+            }, now.get(java.util.Calendar.HOUR_OF_DAY), now.get(java.util.Calendar.MINUTE),
+                android.text.format.DateFormat.is24HourFormat(this)).show()
+        }
+        root.addView(changeTime, buttonParams().apply { topMargin = dp(12) })
         val stop = makeButton("DISMISS ALARM", Color.rgb(32, 44, 65), Color.rgb(225, 233, 247))
         stop.setOnClickListener { sendAlarmAction(LifeVaultAlarm.ACTION_STOP); finish() }
-        root.addView(stop, buttonParams().apply { topMargin = dp(12) })
+        root.addView(stop, buttonParams().apply { topMargin = dp(10) })
         val footer = TextView(this).apply {
             text = "LIFEVault  •  PERSONAL TIME, PROTECTED"
             textSize = 10f
