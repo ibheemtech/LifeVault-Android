@@ -6,7 +6,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-data class ApiResult(val success: Boolean, val message: String, val token: String? = null)
+data class ApiResult(val success: Boolean, val message: String, val token: String? = null, val httpCode: Int? = null)
 
 object AuthApi {
     private const val BASE_URL = "https://vsultapi.ncc-pcoy.org.ng"
@@ -52,7 +52,7 @@ object AuthApi {
                 json.optString("status").ifBlank { if (code in 200..299) "Request completed." else "Request failed (HTTP $code)." }
             }
             val accessToken = if (expectToken) json.optString("access_token").takeIf { it.isNotBlank() } else null
-            ApiResult(code in 200..299 && (!expectToken || accessToken != null), message, accessToken)
+            ApiResult(code in 200..299 && (!expectToken || accessToken != null), message, accessToken, code)
         } catch (e: Exception) {
             ApiResult(false, "Connection problem: ${e.localizedMessage ?: "please try again."}")
         } finally {

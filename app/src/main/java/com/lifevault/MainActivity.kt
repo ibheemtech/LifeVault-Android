@@ -56,6 +56,7 @@ private data class VaultSearchMatch(val module: String, val title: String, val d
 @Composable
 private fun LifeVaultApp() {
     val context = LocalContext.current
+    val appScope = rememberCoroutineScope()
     val host = context as? androidx.fragment.app.FragmentActivity
     val preferences = remember { context.getSharedPreferences("lifevault_appearance", 0) }
     var token by remember { mutableStateOf<String?>(null) }
@@ -124,7 +125,7 @@ private fun LifeVaultApp() {
                     locked = false
                 }
                 locked -> PinUnlockScreen(
-                    darkMode, foreground, muted, surface, biometricEnabled, accountEmail,
+                    darkMode, foreground, muted, surface, biometricEnabled, accountEmail, token.orEmpty(),
                     onUnlocked = { locked = false },
                     onPinRecovered = { recoveredEmail, recoveredToken, newPin ->
                         AppSecurityStore.setPin(context, newPin)
@@ -147,7 +148,17 @@ private fun LifeVaultApp() {
                             else {
                                 val prompt = androidx.biometric.BiometricPrompt(activity, activity.mainExecutor,
                                     object : androidx.biometric.BiometricPrompt.AuthenticationCallback() {
-                                        override fun onAuthenticationSucceeded(result: androidx.biometric.BiometricPrompt.AuthenticationResult) { locked = false }
+                                        override fun onAuthenticationSucceeded(result: androidx.biometric.BiometricPrompt.AuthenticationResult) {
+                                            appScope.launch {
+                                                val validation = AuthApi.profile(token.orEmpty())
+                                                if (validation.httpCode == 401 || validation.httpCode == 403) {
+                                                    AppSecurityStore.clearAll(context)
+                                                    token = null; accountEmail = ""; selectedModule = null; pinSetup = false; locked = false
+                                                } else {
+                                                    locked = false
+                                                }
+                                            }
+                                        }
                                     })
                                 prompt.authenticate(androidx.biometric.BiometricPrompt.PromptInfo.Builder()
                                     .setTitle("Unlock LifeVault")
@@ -249,7 +260,7 @@ private fun PinSetupScreen(darkMode: Boolean, foreground: Color, muted: Color, s
 }
 
 @Composable
-private fun PinUnlockScreen(darkMode: Boolean, foreground: Color, muted: Color, surface: Color, biometricEnabled: Boolean, accountEmail: String, onUnlocked: () -> Unit, onPinRecovered: (String, String, String) -> Unit, onSignOut: () -> Unit, onBiometric: () -> Boolean) {
+private fun PinUnlockScreen(darkMode: Boolean, foreground: Color, muted: Color, surface: Color, biometricEnabled: Boolean, accountEmail: String, sessionToken: String, onUnlocked: () -> Unit, onPinRecovered: (String, String, String) -> Unit, onSignOut: () -> Unit, onBiometric: () -> Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var pin by remember { mutableStateOf("") }
@@ -277,7 +288,17 @@ private fun PinUnlockScreen(darkMode: Boolean, foreground: Color, muted: Color, 
                         busy = true
                         val wait = AppSecurityStore.lockoutRemaining(context)
                         if (wait > 0) message = "Too many attempts. Wait " + ((wait / 1000L) + 1) + " seconds."
-                        else if (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { AppSecurityStore.verifyPin(context, pin) }) { AppSecurityStore.resetPinFailures(context); onUnlocked() }
+                        else if (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { AppSecurityStore.verifyPin(context, pin) }) {
+                            AppSecurityStore.resetPinFailures(context)
+                            val validation = AuthApi.profile(sessionToken)
+                            if (validation.httpCode == 401 || validation.httpCode == 403) {
+                                message = "Your account session has expired. Please sign in again."
+                                onSignOut()
+                            } else {
+                                if (!validation.success) message = "Offline mode: session could not be checked. Your encrypted vault remains available on this device."
+                                onUnlocked()
+                            }
+                        }
                         else { val delayMs = AppSecurityStore.recordPinFailure(context); message = if (delayMs > 0) "Incorrect PIN. Wait " + (delayMs / 1000L) + " seconds." else "Incorrect PIN. Try again." }
                         pin = ""; busy = false
                     }
