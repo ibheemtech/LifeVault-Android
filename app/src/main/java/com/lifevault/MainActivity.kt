@@ -89,6 +89,8 @@ private fun LifeVaultApp() {
             FinanceScreen(onBack = { selectedModule = null })
         } else if (module == "Passwords") {
             PasswordsScreen(onBack = { selectedModule = null })
+        } else if (module == "AI Assistant") {
+            LifeVaultAiScreen(onBack = { selectedModule = null })
         } else {
             AlertDialog(
                 onDismissRequest = { selectedModule = null },
@@ -241,7 +243,8 @@ private fun Dashboard(
         VaultModule("Recorder", "Voice recordings", Icons.Rounded.Mic),
         VaultModule("Calendar", "Plans and reminders", Icons.Rounded.CalendarMonth),
         VaultModule("Alarms", "Wake-up and reminders", Icons.Rounded.Alarm),
-        VaultModule("Scanner", "Scan documents", Icons.Rounded.QrCodeScanner)
+        VaultModule("Scanner", "Scan documents", Icons.Rounded.QrCodeScanner),
+        VaultModule("AI Assistant", "Your private personal AI", Icons.Rounded.AutoAwesome)
     )
     Scaffold(
         containerColor = if (darkMode) Color(0xFF090D18) else Color(0xFFF2F5FB),
