@@ -28,15 +28,18 @@ class LifeVaultAutofillService : AutofillService() {
 
             val builder = FillResponse.Builder()
             val credentials = runBlocking { EncryptedPasswordStore.list(this@LifeVaultAutofillService) }
-            val host = fields.domain.lowercase(Locale.ROOT).removePrefix("www.")
+            val host = normalizeHost(fields.domain)
             val activityPackage = structure.activityComponent?.packageName.orEmpty()
             credentials.filter { credential ->
                 val rawSaved = credential.website.trim().lowercase(Locale.ROOT)
-                val saved = rawSaved.removePrefix("https://").removePrefix("http://").removePrefix("www.")
-                    .substringBefore('/').substringBefore(':')
-                val webMatch = host.isNotBlank() && saved.isNotBlank() &&
-                    (host == saved || host.endsWith(".$saved") || saved.endsWith(".$host"))
-                val appMatch = rawSaved == "app://$activityPackage"
+                val savedHost = normalizeHost(rawSaved)
+                val webMatch = host.isNotBlank() && savedHost.isNotBlank() &&
+                    (host == savedHost || host.endsWith(".$savedHost") || savedHost.endsWith(".$host"))
+                val appMatch = activityPackage.isNotBlank() && (
+                    rawSaved == "app://$activityPackage" ||
+                    rawSaved == "android://$activityPackage" ||
+                    rawSaved == activityPackage
+                )
                 webMatch || appMatch
             }.take(5).forEach { credential ->
                 val presentation = RemoteViews(packageName, R.layout.autofill_suggestion).apply {
@@ -65,10 +68,21 @@ class LifeVaultAutofillService : AutofillService() {
             if (structure == null) { callback.onFailure("No login form was available to save."); return }
             val fields = inspect(structure)
             if (fields.passwordValue.isBlank()) { callback.onFailure("No password was detected."); return }
-            val website = fields.domain.ifBlank { "app://" + structure.activityComponent?.packageName.orEmpty() }
-            val accountName = fields.title.ifBlank {
-                website.removePrefix("https://").removePrefix("http://").substringBefore('/').ifBlank { "Saved login" }
-            }.take(100)
+            val activityPackage = structure.activityComponent?.packageName.orEmpty()
+            val browserPackages = setOf(
+                "com.android.chrome", "com.sec.android.app.sbrowser", "org.mozilla.firefox",
+                "com.brave.browser", "com.microsoft.emmx", "com.opera.browser",
+                "com.duckduckgo.mobile.android"
+            )
+            val domain = normalizeHost(fields.domain)
+            if (domain.isBlank() && activityPackage in browserPackages) {
+                callback.onFailure("The browser did not provide this website's address, so LifeVault did not save the login under the wrong app.")
+                return
+            }
+            val website = if (domain.isNotBlank()) "https://$domain" else "app://$activityPackage"
+            val accountName = if (domain.isNotBlank()) domain else runCatching {
+                packageManager.getApplicationLabel(packageManager.getApplicationInfo(activityPackage, 0)).toString()
+            }.getOrDefault(activityPackage.ifBlank { "Saved login" }).take(100)
             runBlocking {
                 EncryptedPasswordStore.save(this@LifeVaultAutofillService, null, accountName,
                     fields.usernameValue, fields.passwordValue, website, "Saved using Android Autofill")
@@ -77,9 +91,16 @@ class LifeVaultAutofillService : AutofillService() {
         } catch (error: Exception) { callback.onFailure(error.message ?: "LifeVault could not save this login.") }
     }
 
+    private fun normalizeHost(value: String): String {
+        val raw = value.trim().lowercase(Locale.ROOT)
+        if (raw.isBlank() || raw.startsWith("app://") || raw.startsWith("android://")) return ""
+        val withoutScheme = raw.removePrefix("https://").removePrefix("http://")
+        return withoutScheme.substringBefore('/').substringBefore('?').substringBefore('#')
+            .substringBefore(':').removePrefix("www.").trimEnd('.')
+    }
+
     private fun inspect(structure: AssistStructure): Fields {
         val result = Fields()
-        result.title = structure.activityComponent?.packageName.orEmpty()
         fun visit(node: AssistStructure.ViewNode) {
             val hints = node.autofillHints?.map { it.lowercase(Locale.ROOT) }.orEmpty()
             val hintText = (node.hint ?: "").lowercase(Locale.ROOT)
