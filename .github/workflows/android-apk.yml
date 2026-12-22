@@ -44,3 +44,5 @@ jobs:
           name: LifeVault-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+# CI validation trigger for Secret Diary biometric and security changes.
