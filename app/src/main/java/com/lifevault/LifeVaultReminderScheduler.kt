@@ -6,6 +6,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.app.PendingIntent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -60,7 +61,8 @@ object LifeVaultReminderScheduler {
    (c.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
   }
   val message=details.ifBlank{"Your scheduled plan is due."}
-  val n=NotificationCompat.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info)
+  val openApp=PendingIntent.getActivity(c,stableId(id),Intent(c,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+  val n=NotificationCompat.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.ic_dialog_info).setContentIntent(openApp)
    .setContentTitle(if(advance)"Coming up: $title" else title.ifBlank{"LifeVault reminder"})
    .setContentText(if(advance)"This plan is approaching. $message" else message)
    .setStyle(NotificationCompat.BigTextStyle().bigText(message))
