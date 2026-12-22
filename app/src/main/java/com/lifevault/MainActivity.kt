@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.pm.PackageManager
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -68,6 +69,7 @@ private fun LifeVaultApp() {
     var biometricEnabled by remember { mutableStateOf(preferences.getBoolean("biometric_unlock", false)) }
     var darkMode by remember { mutableStateOf(preferences.getBoolean("dark_mode", true)) }
     var selectedModule by remember { mutableStateOf<String?>(null) }
+    var moduleBeforeLock by remember { mutableStateOf<String?>(null) }
     var unlockedModules by remember { mutableStateOf<Set<String>>(emptySet()) }
     var backgroundStyle by remember { mutableStateOf(preferences.getString("background_style", "Midnight") ?: "Midnight") }
     var selectedIcon by remember { mutableStateOf(preferences.getString("launcher_icon", "blue") ?: "blue") }
@@ -95,11 +97,13 @@ private fun LifeVaultApp() {
                         backgroundLockJob?.cancel()
                         val timeoutMs = preferences.getLong("auto_lock_timeout_ms", 5 * 60 * 1000L)
                         if (timeoutMs <= 0L) {
+                            moduleBeforeLock = selectedModule
                             locked = true
                             selectedModule = null
                         } else {
                             backgroundLockJob = appScope.launch {
                                 kotlinx.coroutines.delay(timeoutMs)
+                                moduleBeforeLock = selectedModule
                                 locked = true
                                 selectedModule = null
                             }
@@ -118,6 +122,9 @@ private fun LifeVaultApp() {
             backgroundLockJob?.cancel()
             host?.lifecycle?.removeObserver(observer)
         }
+    }
+    BackHandler(enabled = token != null && !locked && selectedModule != null) {
+        selectedModule = null
     }
     val background = when (backgroundStyle) {
         "Aurora" -> Color(0xFF071B26)
@@ -152,7 +159,11 @@ private fun LifeVaultApp() {
                 }
                 locked -> PinUnlockScreen(
                     darkMode, foreground, muted, surface, biometricEnabled, accountEmail, token.orEmpty(),
-                    onUnlocked = { locked = false },
+                    onUnlocked = {
+                        locked = false
+                        if (selectedModule == null) selectedModule = moduleBeforeLock
+                        moduleBeforeLock = null
+                    },
                     onPinRecovered = { recoveredEmail, recoveredToken, newPin ->
                         AppSecurityStore.setPin(context, newPin)
                         AppSecurityStore.saveSession(context, recoveredEmail, recoveredToken)
@@ -182,6 +193,8 @@ private fun LifeVaultApp() {
                                                     token = null; accountEmail = ""; selectedModule = null; pinSetup = false; locked = false
                                                 } else {
                                                     locked = false
+                                                    if (selectedModule == null) selectedModule = moduleBeforeLock
+                                                    moduleBeforeLock = null
                                                 }
                                             }
                                         }
