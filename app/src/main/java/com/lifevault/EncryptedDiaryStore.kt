@@ -30,13 +30,13 @@ object EncryptedDiaryStore {
         require(id.matches(Regex("[0-9a-fA-F-]{36}"))){"Invalid diary entry."}
         return File(directory(context,secret),"$id.lvd")
     }
-    private fun encryptFile(context:Context,id:String,plain:ByteArray){
-        val encrypted=VaultCrypto.encrypt(plain);val target=file(context,id);val temp=File(directory(context),"$id.tmp")
+    private fun encryptFile(context:Context,id:String,plain:ByteArray,secret:Boolean=false){
+        val encrypted=VaultCrypto.encrypt(plain);val target=file(context,id,secret);val temp=File(directory(context,secret),"$id.tmp")
         try{temp.outputStream().buffered().use{it.write(encrypted.iv);it.write(encrypted.ciphertext)};check(temp.renameTo(target)){"Could not safely save diary entry."}}
         finally{if(temp.exists())temp.delete()}
     }
-    private fun decode(context:Context,id:String):DiaryContent{
-        val raw=file(context,id).readBytes();require(raw.size>IV_SIZE)
+    private fun decode(context:Context,id:String,secret:Boolean=false):DiaryContent{
+        val raw=file(context,id,secret).readBytes();require(raw.size>IV_SIZE)
         val plain=VaultCrypto.decrypt(VaultCrypto.EncryptedPayload(raw.copyOfRange(0,IV_SIZE),raw.copyOfRange(IV_SIZE,raw.size)))
         return DataInputStream(ByteArrayInputStream(plain)).use{d->
             val created=d.readLong();val updated=d.readLong()
@@ -50,8 +50,8 @@ object EncryptedDiaryStore {
             DiaryContent(DiaryEntry(id,title,body,created,updated,count,voice!=null),photos,voice)
         }
     }
-    suspend fun list(context:Context):List<DiaryEntry> = withContext(Dispatchers.IO){
-        directory(context).listFiles{f->f.extension=="lvd"}.orEmpty().mapNotNull{f->runCatching{decode(context,f.nameWithoutExtension).entry}.getOrNull()}.sortedByDescending{it.updatedAt}
+    suspend fun list(context:Context,secret:Boolean=false):List<DiaryEntry> = withContext(Dispatchers.IO){
+        directory(context,secret).listFiles{f->f.extension=="lvd"}.orEmpty().mapNotNull{f->runCatching{decode(context,f.nameWithoutExtension,secret).entry}.getOrNull()}.sortedByDescending{it.updatedAt}
     }
     suspend fun load(context:Context,id:String,secret:Boolean=false):DiaryContent=withContext(Dispatchers.IO){decode(context,id,secret)}
     suspend fun save(context:Context,id:String?,title:String,body:String,photos:List<ByteArray>,voice:ByteArray?,secret:Boolean=false):DiaryEntry=withContext(Dispatchers.IO){
