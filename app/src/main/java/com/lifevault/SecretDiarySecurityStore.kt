@@ -14,6 +14,9 @@ object SecretDiarySecurityStore {
     private const val KEY = "secret_pin_verifier"
     private const val ITERATIONS = 310_000
     private const val HASH_BYTES = 32
+    private const val FAILURES = "failed_attempts"
+    private const val LOCK_UNTIL = "locked_until"
+    private const val LOCK_LEVEL = "lock_level"
 
     private fun preferences(context: Context) =
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -34,19 +37,39 @@ object SecretDiarySecurityStore {
         hash.fill(0)
     }
 
+    fun remainingLockoutSeconds(context: Context): Long {
+        val remaining = preferences(context).getLong(LOCK_UNTIL, 0L) - System.currentTimeMillis()
+        return if (remaining > 0L) (remaining + 999L) / 1000L else 0L
+    }
+
     fun verifyPin(context: Context, pin: String): Boolean {
-        val value = preferences(context).getString(KEY, null) ?: return false
-        return runCatching {
+        val prefs = preferences(context)
+        if (remainingLockoutSeconds(context) > 0L) return false
+        val value = prefs.getString(KEY, null) ?: return false
+        val valid = runCatching {
             val packed = Base64.decode(value, Base64.NO_WRAP)
             require(packed.size > 12)
-            val plain = VaultCrypto.decrypt(
-                VaultCrypto.EncryptedPayload(packed.copyOfRange(0, 12), packed.copyOfRange(12, packed.size))
-            )
+            val plain = VaultCrypto.decrypt(VaultCrypto.EncryptedPayload(packed.copyOfRange(0, 12), packed.copyOfRange(12, packed.size)))
             require(plain.size == 16 + HASH_BYTES)
             val expected = plain.copyOfRange(16, plain.size)
             val actual = derive(pin, plain.copyOfRange(0, 16))
-            MessageDigest.isEqual(expected, actual).also { actual.fill(0); plain.fill(0) }
+            val matches = MessageDigest.isEqual(expected, actual)
+            actual.fill(0); expected.fill(0); plain.fill(0)
+            matches
         }.getOrDefault(false)
+        if (valid) {
+            prefs.edit().remove(FAILURES).remove(LOCK_UNTIL).remove(LOCK_LEVEL).apply()
+        } else {
+            val attempts = prefs.getInt(FAILURES, 0) + 1
+            val editor = prefs.edit().putInt(FAILURES, attempts)
+            if (attempts >= 5) {
+                val level = prefs.getInt(LOCK_LEVEL, 0).coerceAtMost(5)
+                val duration = (30_000L * (1L shl level)).coerceAtMost(30 * 60 * 1000L)
+                editor.putLong(LOCK_UNTIL, System.currentTimeMillis() + duration).putInt(LOCK_LEVEL, level + 1).putInt(FAILURES, 0)
+            }
+            editor.apply()
+        }
+        return valid
     }
 
     private fun derive(pin: String, salt: ByteArray): ByteArray {
