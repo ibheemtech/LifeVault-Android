@@ -257,6 +257,7 @@ private fun LifeVaultApp() {
         else if (module == "Finance") FinanceScreen(onBack = { selectedModule = null })
         else if (module == "Passwords") PasswordsScreen(onBack = { selectedModule = null })
         else if (module == "AI Assistant") LifeVaultAiScreen(onBack = { selectedModule = null })
+        else if (module == "Translator") TranslatorScreen(authToken = token.orEmpty(), onBack = { selectedModule = null })
         else AlertDialog(onDismissRequest = { selectedModule = null }, title = { Text(module) }, text = { Text("This space is planned. We are building its secure functions next.") }, confirmButton = { TextButton(onClick = { selectedModule = null }) { Text("OK") } })
     }
 }
@@ -533,7 +534,8 @@ private fun Dashboard(
         VaultModule("Calendar", "Plans and reminders", Icons.Rounded.CalendarMonth),
         VaultModule("Alarms", "Wake-up and reminders", Icons.Rounded.Alarm),
         VaultModule("Scanner", "Scan documents", Icons.Rounded.QrCodeScanner),
-        VaultModule("AI Assistant", "Your private personal AI", Icons.Rounded.AutoAwesome)
+        VaultModule("AI Assistant", "Your private personal AI", Icons.Rounded.AutoAwesome),
+        VaultModule("Translator", "English, Hausa, Igbo and Yoruba", Icons.Rounded.Translate)
     )
     Scaffold(
         containerColor = when (backgroundStyle) { "Aurora" -> Color(0xFF071B26); "Sunset" -> Color(0xFF241326); "Forest" -> Color(0xFF0B211B); else -> if (darkMode) Color(0xFF090D18) else Color(0xFFF2F5FB) },
