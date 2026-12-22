@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.lifevault"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.lifevault"
@@ -14,6 +14,23 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+    }
+
+    // Keep the normal app compatible with Android 8+. The QVAC runtime is
+    // built only into the optional Android 10+ ARM64 variant.
+    flavorDimensions += "translatorRuntime"
+    productFlavors {
+        create("standard") {
+            dimension = "translatorRuntime"
+            minSdk = 26
+        }
+        create("qvac") {
+            dimension = "translatorRuntime"
+            minSdk = 29
+            ndk {
+                abiFilters += "arm64-v8a"
+            }
+        }
     }
 
     buildFeatures {
@@ -24,7 +41,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-
 }
 
 kotlin {
@@ -51,4 +67,6 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    qvacImplementation("io.tether:qvac-sdk-android-speech:0.28.0")
 }
