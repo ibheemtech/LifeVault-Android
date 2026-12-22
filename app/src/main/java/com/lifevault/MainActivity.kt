@@ -93,10 +93,16 @@ private fun LifeVaultApp() {
                     // immediately: let Activity Result return to the same screen and save/import.
                     if (token != null && !pinSetup) {
                         backgroundLockJob?.cancel()
-                        backgroundLockJob = appScope.launch {
-                            kotlinx.coroutines.delay(5 * 60 * 1000L)
+                        val timeoutMs = preferences.getLong("auto_lock_timeout_ms", 5 * 60 * 1000L)
+                        if (timeoutMs <= 0L) {
                             locked = true
                             selectedModule = null
+                        } else {
+                            backgroundLockJob = appScope.launch {
+                                kotlinx.coroutines.delay(timeoutMs)
+                                locked = true
+                                selectedModule = null
+                            }
                         }
                     }
                 }
