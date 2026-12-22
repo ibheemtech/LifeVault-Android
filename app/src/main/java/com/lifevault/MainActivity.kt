@@ -346,15 +346,12 @@ private fun PinUnlockScreen(darkMode: Boolean, foreground: Color, muted: Color, 
                         val wait = AppSecurityStore.lockoutRemaining(context)
                         if (wait > 0) message = "Too many attempts. Wait " + ((wait / 1000L) + 1) + " seconds."
                         else if (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { AppSecurityStore.verifyPin(context, pin) }) {
+                            // The local PIN protects the device-bound vault. Do not make an
+                            // internet request on every unlock; network latency must not delay
+                            // access to locally encrypted data. API sessions are checked when
+                            // an online account operation actually needs them.
                             AppSecurityStore.resetPinFailures(context)
-                            val validation = AuthApi.profile(sessionToken)
-                            if (validation.httpCode == 401 || validation.httpCode == 403) {
-                                message = "Your account session has expired. Please sign in again."
-                                onSignOut()
-                            } else {
-                                if (!validation.success) message = "Offline mode: session could not be checked. Your encrypted vault remains available on this device."
-                                onUnlocked()
-                            }
+                            onUnlocked()
                         }
                         else { val delayMs = AppSecurityStore.recordPinFailure(context); message = if (delayMs > 0) "Incorrect PIN. Wait " + (delayMs / 1000L) + " seconds." else "Incorrect PIN. Try again." }
                         pin = ""; busy = false
