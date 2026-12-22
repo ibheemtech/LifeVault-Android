@@ -68,5 +68,5 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
-    qvacImplementation("io.tether:qvac-sdk-android-speech:0.28.0")
+    add("qvacImplementation", "io.tether:qvac-sdk-android-speech:0.28.0")
 }
