@@ -72,6 +72,64 @@ object SecretDiarySecurityStore {
         return valid
     }
 
+
+    private const val RECOVERY_KEY = "secret_recovery_verifier"
+    private const val RECOVERY_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+    /** Creates a one-time-display recovery code. Only its salted verifier is persisted. */
+    fun createRecoveryCode(context: Context): String {
+        val chars = CharArray(20) { RECOVERY_ALPHABET[SecureRandom().nextInt(RECOVERY_ALPHABET.length)] }
+        val code = chars.concatToString()
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val hash = derive(code, salt)
+        val packed = salt + hash
+        preferences(context).edit()
+            .putString(RECOVERY_KEY, Base64.encodeToString(packed, Base64.NO_WRAP))
+            .apply()
+        hash.fill(0)
+        return code.chunked(5).joinToString("-")
+    }
+
+    /** A recovery code can reset the Secret Diary number on this installation. */
+    fun recoverPin(context: Context, recoveryCode: String, newPin: String): Boolean {
+        require(newPin.length in 6..12 && newPin.all { it in '0'..'9' }) {
+            "Choose a 6 to 12 digit Secret Diary number."
+        }
+        val prefs = preferences(context)
+        if (remainingLockoutSeconds(context) > 0L) return false
+        val stored = prefs.getString(RECOVERY_KEY, null) ?: return false
+        val normalized = recoveryCode.filter { it != '-' && !it.isWhitespace() }.uppercase()
+        val valid = runCatching {
+            require(normalized.length == 20 && normalized.all { it in RECOVERY_ALPHABET })
+            val packed = Base64.decode(stored, Base64.NO_WRAP)
+            require(packed.size == 16 + HASH_BYTES)
+            val salt = packed.copyOfRange(0, 16)
+            val expected = packed.copyOfRange(16, packed.size)
+            val actual = derive(normalized, salt)
+            val matches = MessageDigest.isEqual(expected, actual)
+            actual.fill(0); expected.fill(0); salt.fill(0)
+            matches
+        }.getOrDefault(false)
+        if (!valid) {
+            val attempts = prefs.getInt(FAILURES, 0) + 1
+            val editor = prefs.edit().putInt(FAILURES, attempts)
+            if (attempts >= 5) {
+                val level = prefs.getInt(LOCK_LEVEL, 0).coerceAtMost(5)
+                val duration = (30_000L * (1L shl level)).coerceAtMost(30 * 60 * 1000L)
+                editor.putLong(LOCK_UNTIL, System.currentTimeMillis() + duration)
+                    .putInt(LOCK_LEVEL, level + 1).putInt(FAILURES, 0)
+            }
+            editor.apply()
+            return false
+        }
+        setPin(context, newPin)
+        prefs.edit().remove(FAILURES).remove(LOCK_UNTIL).remove(LOCK_LEVEL).apply()
+        return true
+    }
+
+    fun hasRecoveryCode(context: Context): Boolean =
+        preferences(context).contains(RECOVERY_KEY)
+
     private fun derive(pin: String, salt: ByteArray): ByteArray {
         val spec = PBEKeySpec(pin.toCharArray(), salt, ITERATIONS, HASH_BYTES * 8)
         return try {
