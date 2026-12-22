@@ -1,7 +1,5 @@
 name: Build LifeVault Android APK
 
-# Rebuild trigger for the latest verified LifeVault source.
-
 on:
   pull_request:
     branches: [ main ]
@@ -28,25 +26,33 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: '8.11.1'
 
       - name: Install Android SDK packages
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Build debug APK
-        run: gradle assembleDebug --stacktrace
+      - name: Download official QVAC Android speech runtime
+        run: |
+          curl -fL --retry 3 \
+            "https://github.com/tetherto/qvac/releases/download/sdk-v0.28.0/qvac-sdk-android-speech-0.28.0-maven.zip" \
+            -o qvac-sdk-android-speech-maven.zip
+          mkdir -p qvac-maven-repository
+          unzip -q qvac-sdk-android-speech-maven.zip -d qvac-maven-repository
 
-      - name: Upload APK artifact
+      - name: Build Android 8+ standard APK
+        run: gradle assembleStandardDebug --stacktrace
+
+      - name: Build Android 10+ ARM64 QVAC APK
+        run: gradle assembleQvacDebug --stacktrace
+
+      - name: Upload APK variants
         uses: actions/upload-artifact@v4
         with:
-          name: LifeVault-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: LifeVault-debug-apk-variants
+          path: |
+            app/build/outputs/apk/standard/debug/*.apk
+            app/build/outputs/apk/qvac/debug/*.apk
           if-no-files-found: error
-
-# CI validation trigger for Secret Diary biometric and security changes.
-
-# Rebuild after adding the online translator integration.
-
-# Validate app navigation and background-lock restoration.
+          retention-days: 30
