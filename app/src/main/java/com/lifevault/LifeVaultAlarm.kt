@@ -14,6 +14,9 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import java.util.Calendar
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 object LifeVaultAlarm {
     private const val PREFS = "lifevault_alarms"
@@ -203,11 +206,30 @@ class LifeVaultAlarmActionReceiver : BroadcastReceiver() {
 
 class LifeVaultAlarmBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED ||
-            intent.action == Intent.ACTION_TIME_CHANGED ||
-            intent.action == Intent.ACTION_TIMEZONE_CHANGED) {
-            LifeVaultAlarm.load(context).forEach {
-                LifeVaultAlarm.schedule(context, it.id, it.hour, it.minute, it.label)
+        val action = intent.action
+        if (action != Intent.ACTION_BOOT_COMPLETED &&
+            action != Intent.ACTION_TIME_CHANGED &&
+            action != Intent.ACTION_TIMEZONE_CHANGED &&
+            action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+
+        // AlarmManager entries are cleared by Android after a reboot or app replacement.
+        // Rebuild both alarm types from their persistent stores. Reminder data is encrypted,
+        // so load it off the receiver thread and finish the pending broadcast afterwards.
+        val pending = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                LifeVaultAlarm.load(context).forEach { alarm ->
+                    LifeVaultAlarm.schedule(context, alarm.id, alarm.hour, alarm.minute, alarm.label)
+                }
+                runCatching {
+                    EncryptedReminderStore.list(context)
+                        .filter { it.dueAt > System.currentTimeMillis() }
+                        .forEach { reminder ->
+                            LifeVaultReminderScheduler.schedule(context, reminder)
+                        }
+                }
+            } finally {
+                pending.finish()
             }
         }
     }
