@@ -27,6 +27,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.core.content.ContextCompat
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -38,7 +40,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun DiaryScreen(onBack:()->Unit){
+fun DiaryScreen(onBack:()->Unit, secretMode:Boolean=false){
     val context= LocalContext.current
     val scope= rememberCoroutineScope()
     var entries by remember{mutableStateOf<List<DiaryEntry>>(emptyList())}
@@ -58,9 +60,9 @@ fun DiaryScreen(onBack:()->Unit){
     var status by remember{mutableStateOf("Your personal life story, kept private and encrypted.")}
     val dateFormat=remember{SimpleDateFormat("EEEE, d MMMM yyyy • h:mm a",Locale.getDefault())}
 
-    fun refresh(){scope.launch{runCatching{EncryptedDiaryStore.list(context)}.onSuccess{entries=it}.onFailure{status=it.message?:"Could not load diary."}}}
+    fun refresh(){scope.launch{runCatching{EncryptedDiaryStore.list(context,activeSecret)}.onSuccess{entries=it}.onFailure{status=it.message?:"Could not load diary."}}}
     fun newEntry(){editingId=null;title="";body="";photos=emptyList();voice=null;editorOpen=true}
-    fun openEntry(id:String){scope.launch{busy=true;runCatching{EncryptedDiaryStore.load(context,id)}.onSuccess{content->editingId=id;title=content.entry.title;body=content.entry.body;photos=content.photos;voice=content.voiceNote;editorOpen=true}.onFailure{status=it.message?:"Could not open entry."};busy=false}}
+    fun openEntry(id:String){scope.launch{busy=true;runCatching{EncryptedDiaryStore.load(context,id,activeSecret)}.onSuccess{content->editingId=id;title=content.entry.title;body=content.entry.body;photos=content.photos;voice=content.voiceNote;editorOpen=true}.onFailure{status=it.message?:"Could not open entry."};busy=false}}
     val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()){uris->
         if(uris.isNotEmpty())scope.launch{
             busy=true
@@ -115,14 +117,14 @@ fun DiaryScreen(onBack:()->Unit){
     DisposableEffect(Unit){onDispose{runCatching{recorder?.stop()};runCatching{recorder?.release()};recordingFile?.delete();runCatching{voicePlayer?.stop()};runCatching{voicePlayer?.release()};voicePlaybackFile?.delete()}}
     Column(Modifier.fillMaxSize().background(Color(0xFF090D18)).padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         Row(verticalAlignment=Alignment.CenterVertically){
-            IconButton(onClick=onBack){Icon(Icons.Rounded.ArrowBack,"Back",tint=Color.White)}
-            Column(Modifier.weight(1f)){Text("My Diary",color=Color.White,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Text("Your life story, one day at a time",color=Color(0xFFA6B2C8),style=MaterialTheme.typography.labelSmall)}
+            IconButton(onClick={if(activeSecret){activeSecret=false;editorOpen=false;refresh()}else onBack()}){Icon(Icons.Rounded.ArrowBack,"Back",tint=Color.White)}
+            Column(Modifier.weight(1f)){Text(if(activeSecret)"Secret Diary" else "My Diary",color=Color.White,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,modifier=Modifier.pointerInput(activeSecret){detectTapGestures(onLongPress={if(!activeSecret){puzzleIndex=0;showSecretGame=true}})});Text(if(activeSecret)"Private space • separately encrypted" else "Your life story, one day at a time",color=Color(0xFFA6B2C8),style=MaterialTheme.typography.labelSmall)}
             IconButton(onClick={newEntry()}){Icon(Icons.Rounded.EditNote,"New diary entry",tint=Color(0xFFB9C7FF))}
         }
         if(!editorOpen){
             Card(shape=RoundedCornerShape(22.dp),colors=CardDefaults.cardColors(containerColor=Color(0xFF151D2E))){
                 Column(Modifier.fillMaxWidth().padding(17.dp),verticalArrangement=Arrangement.spacedBy(9.dp)){
-                    Text("A place for your memories",color=Color.White,fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.titleMedium)
+                    Text(if(activeSecret)"Your private space" else "A place for your memories",color=Color.White,fontWeight=FontWeight.SemiBold,style=MaterialTheme.typography.titleMedium)
                     Text("Write what happened, add pictures, or record your own voice. You can come back and update an entry whenever you want.",color=Color(0xFFA6B2C8),style=MaterialTheme.typography.bodySmall)
                     Button(onClick={newEntry()},modifier=Modifier.fillMaxWidth()){Icon(Icons.Rounded.Add,null);Spacer(Modifier.width(7.dp));Text("Write today's story")}
                 }
@@ -193,7 +195,7 @@ fun DiaryScreen(onBack:()->Unit){
                 Text("Entries and attachments are encrypted together before they are saved on this device.",color=Color(0xFF8996AE),style=MaterialTheme.typography.labelSmall)
             }
             Button(onClick={
-                scope.launch{busy=true;runCatching{EncryptedDiaryStore.save(context,editingId,title,body,photos,voice)}
+                scope.launch{busy=true;runCatching{EncryptedDiaryStore.save(context,editingId,title,body,photos,voice,activeSecret)}
                     .onSuccess{status="Diary entry saved securely.";editorOpen=false;editingId=null;refresh()}
                     .onFailure{status=it.message?:"Could not save diary entry."};busy=false}
             },enabled=!busy&&!recording&&title.isNotBlank(),modifier=Modifier.fillMaxWidth()){
@@ -201,10 +203,58 @@ fun DiaryScreen(onBack:()->Unit){
             }
             if(editingId!=null)TextButton(onClick={
                 val id=editingId!!
-                scope.launch{runCatching{EncryptedDiaryStore.delete(context,id)}.onSuccess{editorOpen=false;editingId=null;refresh();status="Diary entry deleted."}.onFailure{status=it.message?:"Could not delete entry."}}
+                scope.launch{runCatching{EncryptedDiaryStore.delete(context,id,activeSecret)}.onSuccess{editorOpen=false;editingId=null;refresh();status="Diary entry deleted."}.onFailure{status=it.message?:"Could not delete entry."}}
             }){Text("Delete this entry",color=Color(0xFFFF9B9B))}
         }
         Text(status,color=Color(0xFF8996AE),style=MaterialTheme.typography.labelSmall)
+    }
+    if (showSecretGame) {
+        val puzzles = listOf(
+            Triple("2, 4, 8, 16, ?", listOf("18", "24", "32", "30"), "32"),
+            Triple("3, 6, 9, 12, ?", listOf("14", "15", "18", "21"), "15"),
+            Triple("1, 4, 9, 16, ?", listOf("20", "24", "25", "36"), "25")
+        )
+        val puzzle = puzzles[puzzleIndex]
+        AlertDialog(
+            onDismissRequest = { showSecretGame = false },
+            title = { Text("Quick number challenge") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Puzzle ${puzzleIndex + 1} of 3")
+                Text(puzzle.first, style = MaterialTheme.typography.titleLarge)
+                puzzle.second.forEach { option ->
+                    OutlinedButton(onClick = {
+                        if (option == puzzle.third) {
+                            if (puzzleIndex == 2) { showSecretGame = false; showSecretPin = true; secretPin = ""; secretPinConfirm = ""; secretPinError = "" }
+                            else puzzleIndex++
+                        } else { puzzleIndex = 0; secretPinError = "Not quite. The challenge has restarted." }
+                    }, modifier = Modifier.fillMaxWidth()) { Text(option) }
+                }
+                if (secretPinError.isNotBlank()) Text(secretPinError, color = MaterialTheme.colorScheme.error)
+            } },
+            confirmButton = { TextButton(onClick = { showSecretGame = false }) { Text("Close") } }
+        )
+    }
+    if (showSecretPin) {
+        val configured = SecretDiarySecurityStore.isConfigured(context)
+        AlertDialog(
+            onDismissRequest = { showSecretPin = false; secretPin = ""; secretPinConfirm = "" },
+            title = { Text(if(configured)"Unlock Secret Diary" else "Create Secret Diary number") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if(configured)"Enter your separate Secret Diary number." else "Create a separate 6–12 digit number. You can change it later in Secret Diary security settings.")
+                OutlinedTextField(value=secretPin,onValueChange={if(it.length<=12&&it.all(Char::isDigit))secretPin=it},label={Text("Secret Diary number")},singleLine=true)
+                if(!configured)OutlinedTextField(value=secretPinConfirm,onValueChange={if(it.length<=12&&it.all(Char::isDigit))secretPinConfirm=it},label={Text("Confirm number")},singleLine=true)
+                if(secretPinError.isNotBlank())Text(secretPinError,color=MaterialTheme.colorScheme.error)
+            } },
+            confirmButton = { TextButton(onClick = {
+                if(configured) {
+                    if(SecretDiarySecurityStore.verifyPin(context,secretPin)){activeSecret=true;showSecretPin=false;refresh();secretPin=""}
+                    else secretPinError="Incorrect Secret Diary number."
+                } else if(secretPin.length !in 6..12) secretPinError="Use 6 to 12 digits."
+                else if(secretPin!=secretPinConfirm) secretPinError="The numbers do not match."
+                else { SecretDiarySecurityStore.setPin(context,secretPin);activeSecret=true;showSecretPin=false;refresh();secretPin="";secretPinConfirm="" }
+            }) { Text(if(configured)"Unlock" else "Create and open") } },
+            dismissButton = { TextButton(onClick={showSecretPin=false;secretPin="";secretPinConfirm=""}) { Text("Cancel") } }
+        )
     }
 }
 
