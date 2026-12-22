@@ -263,6 +263,11 @@ fun DiaryScreen(onBack:()->Unit, secretMode:Boolean=false){
                 OutlinedTextField(value=newSecretPin,onValueChange={if(it.length<=12&&it.all(Char::isDigit))newSecretPin=it},label={Text("New number (6-12 digits)")},singleLine=true)
                 OutlinedTextField(value=confirmSecretPin,onValueChange={if(it.length<=12&&it.all(Char::isDigit))confirmSecretPin=it},label={Text("Confirm new number")},singleLine=true)
                 if(secretPinError.isNotBlank()) Text(secretPinError,color=MaterialTheme.colorScheme.error)
+                if(!SecretDiarySecurityStore.hasRecoveryCode(context)) TextButton(onClick={
+                    if(SecretDiarySecurityStore.verifyPin(context,currentSecretPin)) {
+                        recoveryCodeDisplay=SecretDiarySecurityStore.createRecoveryCode(context); recoveryCodeDialog=true; secretPinError=""
+                    } else secretPinError="Enter your correct current number first."
+                }) { Text("Create a recovery code") }
             } },
             confirmButton = { TextButton(onClick={
                 when {
