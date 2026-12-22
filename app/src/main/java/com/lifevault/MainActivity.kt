@@ -170,6 +170,8 @@ private fun LifeVaultApp() {
                         accountEmail = recoveredEmail
                         token = recoveredToken
                         locked = false
+                        if (selectedModule == null) selectedModule = moduleBeforeLock
+                        moduleBeforeLock = null
                     },
                     onSignOut = {
                         val savedToken = token
