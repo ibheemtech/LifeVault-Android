@@ -119,6 +119,7 @@ fun DiaryScreen(onBack:()->Unit, secretMode:Boolean=false){
         Row(verticalAlignment=Alignment.CenterVertically){
             IconButton(onClick={if(activeSecret){activeSecret=false;editorOpen=false;refresh()}else onBack()}){Icon(Icons.Rounded.ArrowBack,"Back",tint=Color.White)}
             Column(Modifier.weight(1f)){Text(if(activeSecret)"Secret Diary" else "My Diary",color=Color.White,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,modifier=Modifier.pointerInput(activeSecret){detectTapGestures(onLongPress={if(!activeSecret){puzzleIndex=0;showSecretGame=true}})});Text(if(activeSecret)"Private space • separately encrypted" else "Your life story, one day at a time",color=Color(0xFFA6B2C8),style=MaterialTheme.typography.labelSmall)}
+            if(activeSecret) IconButton(onClick={showSecretSecurity=true}){Icon(Icons.Rounded.Security,"Secret Diary security",tint=Color(0xFFB9C7FF))}
             IconButton(onClick={newEntry()}){Icon(Icons.Rounded.EditNote,"New diary entry",tint=Color(0xFFB9C7FF))}
         }
         if(!editorOpen){
@@ -232,6 +233,28 @@ fun DiaryScreen(onBack:()->Unit, secretMode:Boolean=false){
                 if (secretPinError.isNotBlank()) Text(secretPinError, color = MaterialTheme.colorScheme.error)
             } },
             confirmButton = { TextButton(onClick = { showSecretGame = false }) { Text("Close") } }
+        )
+    }
+    if (showSecretSecurity) {
+        AlertDialog(
+            onDismissRequest = { showSecretSecurity=false; currentSecretPin=""; newSecretPin=""; confirmSecretPin="" },
+            title = { Text("Secret Diary security") },
+            text = { Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                Text("Change your separate Secret Diary number. Your current number is required.")
+                OutlinedTextField(value=currentSecretPin,onValueChange={if(it.length<=12&&it.all(Char::isDigit))currentSecretPin=it},label={Text("Current number")},singleLine=true)
+                OutlinedTextField(value=newSecretPin,onValueChange={if(it.length<=12&&it.all(Char::isDigit))newSecretPin=it},label={Text("New number (6-12 digits)")},singleLine=true)
+                OutlinedTextField(value=confirmSecretPin,onValueChange={if(it.length<=12&&it.all(Char::isDigit))confirmSecretPin=it},label={Text("Confirm new number")},singleLine=true)
+                if(secretPinError.isNotBlank()) Text(secretPinError,color=MaterialTheme.colorScheme.error)
+            } },
+            confirmButton = { TextButton(onClick={
+                when {
+                    !SecretDiarySecurityStore.verifyPin(context,currentSecretPin) -> secretPinError="Current number is incorrect."
+                    newSecretPin.length !in 6..12 -> secretPinError="Use 6 to 12 digits."
+                    newSecretPin!=confirmSecretPin -> secretPinError="The new numbers do not match."
+                    else -> { SecretDiarySecurityStore.setPin(context,newSecretPin); showSecretSecurity=false; currentSecretPin=""; newSecretPin=""; confirmSecretPin=""; secretPinError=""; status="Secret Diary number updated." }
+                }
+            }) { Text("Update number") } },
+            dismissButton = { TextButton(onClick={showSecretSecurity=false;currentSecretPin="";newSecretPin="";confirmSecretPin=""}) { Text("Cancel") } }
         )
     }
     if (showSecretPin) {
