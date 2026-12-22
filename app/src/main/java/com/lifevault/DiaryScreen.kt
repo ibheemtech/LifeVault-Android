@@ -259,7 +259,7 @@ fun DiaryScreen(onBack:()->Unit, secretMode:Boolean=false){
             } },
             confirmButton = { TextButton(onClick={
                 when {
-                    !SecretDiarySecurityStore.verifyPin(context,currentSecretPin) -> secretPinError="Current number is incorrect."
+                    !SecretDiarySecurityStore.verifyPin(context,currentSecretPin) -> secretPinError=if(SecretDiarySecurityStore.remainingLockoutSeconds(context)>0)"Too many attempts. Try again in ${SecretDiarySecurityStore.remainingLockoutSeconds(context)} seconds." else "Current number is incorrect."
                     newSecretPin.length !in 6..12 -> secretPinError="Use 6 to 12 digits."
                     newSecretPin!=confirmSecretPin -> secretPinError="The new numbers do not match."
                     else -> { SecretDiarySecurityStore.setPin(context,newSecretPin); showSecretSecurity=false; currentSecretPin=""; newSecretPin=""; confirmSecretPin=""; secretPinError=""; status="Secret Diary number updated." }
@@ -282,7 +282,7 @@ fun DiaryScreen(onBack:()->Unit, secretMode:Boolean=false){
             confirmButton = { TextButton(onClick = {
                 if(configured) {
                     if(SecretDiarySecurityStore.verifyPin(context,secretPin)){activeSecret=true;showSecretPin=false;refresh();secretPin=""}
-                    else secretPinError="Incorrect Secret Diary number."
+                    else secretPinError=if(SecretDiarySecurityStore.remainingLockoutSeconds(context)>0)"Too many attempts. Try again in ${SecretDiarySecurityStore.remainingLockoutSeconds(context)} seconds." else "Incorrect Secret Diary number."
                 } else if(secretPin.length !in 6..12) secretPinError="Use 6 to 12 digits."
                 else if(secretPin!=secretPinConfirm) secretPinError="The numbers do not match."
                 else { SecretDiarySecurityStore.setPin(context,secretPin);activeSecret=true;showSecretPin=false;refresh();secretPin="";secretPinConfirm="" }
