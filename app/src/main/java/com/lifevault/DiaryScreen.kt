@@ -70,6 +70,12 @@ fun DiaryScreen(onBack:()->Unit, secretMode:Boolean=false){
     var currentSecretPin by remember { mutableStateOf("") }
     var newSecretPin by remember { mutableStateOf("") }
     var confirmSecretPin by remember { mutableStateOf("") }
+    var showRecoveryDialog by remember { mutableStateOf(false) }
+    var recoveryInput by remember { mutableStateOf("") }
+    var recoveryNewPin by remember { mutableStateOf("") }
+    var recoveryConfirmPin by remember { mutableStateOf("") }
+    var recoveryCodeDialog by remember { mutableStateOf(false) }
+    var recoveryCodeDisplay by remember { mutableStateOf("") }
     val dateFormat=remember{SimpleDateFormat("EEEE, d MMMM yyyy • h:mm a",Locale.getDefault())}
 
     fun refresh(){scope.launch{runCatching{EncryptedDiaryStore.list(context,activeSecret)}.onSuccess{entries=it}.onFailure{status=it.message?:"Could not load diary."}}}
@@ -269,6 +275,44 @@ fun DiaryScreen(onBack:()->Unit, secretMode:Boolean=false){
             dismissButton = { TextButton(onClick={showSecretSecurity=false;currentSecretPin="";newSecretPin="";confirmSecretPin=""}) { Text("Cancel") } }
         )
     }
+
+    if (showRecoveryDialog) {
+        AlertDialog(
+            onDismissRequest = { showRecoveryDialog=false; recoveryInput=""; recoveryNewPin=""; recoveryConfirmPin="" },
+            title = { Text("Recover Secret Diary") },
+            text = { Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                Text("Enter the recovery code you saved, then choose a new 6–12 digit number.")
+                OutlinedTextField(value=recoveryInput,onValueChange={if(it.length<=24)recoveryInput=it.uppercase()},label={Text("Recovery code")},singleLine=true)
+                OutlinedTextField(value=recoveryNewPin,onValueChange={if(it.length<=12&&it.all(Char::isDigit))recoveryNewPin=it},label={Text("New Secret Diary number")},singleLine=true)
+                OutlinedTextField(value=recoveryConfirmPin,onValueChange={if(it.length<=12&&it.all(Char::isDigit))recoveryConfirmPin=it},label={Text("Confirm new number")},singleLine=true)
+                if(secretPinError.isNotBlank()) Text(secretPinError,color=MaterialTheme.colorScheme.error)
+            } },
+            confirmButton = { TextButton(onClick={
+                when {
+                    recoveryNewPin.length !in 6..12 -> secretPinError="Use 6 to 12 digits."
+                    recoveryNewPin!=recoveryConfirmPin -> secretPinError="The new numbers do not match."
+                    SecretDiarySecurityStore.recoverPin(context,recoveryInput,recoveryNewPin) -> {
+                        showRecoveryDialog=false; activeSecret=true; showSecretPin=false; recoveryInput=""; recoveryNewPin=""; recoveryConfirmPin=""; secretPinError=""; refresh(); status="Secret Diary number recovered and updated."
+                    }
+                    else -> secretPinError=if(SecretDiarySecurityStore.remainingLockoutSeconds(context)>0)"Too many attempts. Try again in ${SecretDiarySecurityStore.remainingLockoutSeconds(context)} seconds." else "Recovery code is incorrect."
+                }
+            }) { Text("Recover and open") } },
+            dismissButton = { TextButton(onClick={showRecoveryDialog=false;recoveryInput="";recoveryNewPin="";recoveryConfirmPin=""}) { Text("Cancel") } }
+        )
+    }
+    if (recoveryCodeDialog) {
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text("Save your recovery code") },
+            text = { Column(verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                Text("Write this code down and keep it somewhere private. It is shown only once. Anyone with it can reset your Secret Diary number.")
+                Text(recoveryCodeDisplay,style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+                Text("This code works on this installation while the app's local encryption key remains available. It does not recover data if Android app data or the device encryption key is lost.")
+            } },
+            confirmButton = { TextButton(onClick={recoveryCodeDialog=false;recoveryCodeDisplay=""}) { Text("I have saved it") } }
+        )
+    }
+
     if (showSecretPin) {
         val configured = SecretDiarySecurityStore.isConfigured(context)
         AlertDialog(
@@ -280,6 +324,7 @@ fun DiaryScreen(onBack:()->Unit, secretMode:Boolean=false){
                 if(!configured)OutlinedTextField(value=secretPinConfirm,onValueChange={if(it.length<=12&&it.all(Char::isDigit))secretPinConfirm=it},label={Text("Confirm number")},singleLine=true)
                 if(secretPinError.isNotBlank())Text(secretPinError,color=MaterialTheme.colorScheme.error)
                 if(configured) {
+                    if (SecretDiarySecurityStore.hasRecoveryCode(context)) TextButton(onClick={showRecoveryDialog=true}) { Text("Forgot number? Use recovery code") }
                     val activity = context as? FragmentActivity
                     val biometricReady = activity != null &&
                         androidx.biometric.BiometricManager.from(activity).canAuthenticate(
@@ -322,7 +367,7 @@ fun DiaryScreen(onBack:()->Unit, secretMode:Boolean=false){
                     else secretPinError=if(SecretDiarySecurityStore.remainingLockoutSeconds(context)>0)"Too many attempts. Try again in ${SecretDiarySecurityStore.remainingLockoutSeconds(context)} seconds." else "Incorrect Secret Diary number."
                 } else if(secretPin.length !in 6..12) secretPinError="Use 6 to 12 digits."
                 else if(secretPin!=secretPinConfirm) secretPinError="The numbers do not match."
-                else { SecretDiarySecurityStore.setPin(context,secretPin);activeSecret=true;showSecretPin=false;refresh();secretPin="";secretPinConfirm="" }
+                else { SecretDiarySecurityStore.setPin(context,secretPin); recoveryCodeDisplay=SecretDiarySecurityStore.createRecoveryCode(context); recoveryCodeDialog=true; activeSecret=true;showSecretPin=false;refresh();secretPin="";secretPinConfirm="" }
             }) { Text(if(configured)"Unlock" else "Create and open") } },
             dismissButton = { TextButton(onClick={showSecretPin=false;secretPin="";secretPinConfirm=""}) { Text("Cancel") } }
         )
