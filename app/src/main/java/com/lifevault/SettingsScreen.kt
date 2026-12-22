@@ -92,6 +92,38 @@ fun SettingsScreen(
                 }
             }
         }
+        var lockSeconds by remember { mutableStateOf((context.getSharedPreferences("lifevault_appearance", 0).getLong("auto_lock_timeout_ms", 300_000L) / 1000L).toString()) }
+        Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = card)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Automatic app lock", color = text, fontWeight = FontWeight.Bold)
+                Text("Choose how quickly LifeVault locks after you leave the app. Returning will require your normal PIN or biometric.", color = muted, style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf(0L, 30L, 60L, 120L, 300L).forEach { seconds ->
+                        val label = when (seconds) { 0L -> "Now"; 30L -> "30s"; 60L -> "1m"; 120L -> "2m"; else -> "5m" }
+                        OutlinedButton(onClick = {
+                            context.getSharedPreferences("lifevault_appearance", 0).edit().putLong("auto_lock_timeout_ms", seconds * 1000L).apply()
+                            lockSeconds = seconds.toString()
+                        }, contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp)) { Text(label) }
+                    }
+                }
+                OutlinedTextField(
+                    value = lockSeconds,
+                    onValueChange = { value -> if (value.length <= 5 && value.all(Char::isDigit)) lockSeconds = value },
+                    label = { Text("Custom timeout in seconds") },
+                    supportingText = { Text("Enter 0 for immediate locking. Maximum 86,400 seconds (24 hours).") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(onClick = {
+                    val seconds = lockSeconds.toLongOrNull()
+                    if (seconds != null && seconds in 0L..86_400L) {
+                        context.getSharedPreferences("lifevault_appearance", 0).edit().putLong("auto_lock_timeout_ms", seconds * 1000L).apply()
+                        lockStatus = "Automatic lock timeout saved."
+                    } else lockStatus = "Enter a number from 0 to 86,400."
+                }, modifier = Modifier.fillMaxWidth()) { Text("Save lock timeout") }
+                Text(lockStatus, color = muted, style = MaterialTheme.typography.bodySmall)
+            }
+        }
         Card(shape = RoundedCornerShape(22.dp), colors = CardDefaults.cardColors(containerColor = card)) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("App icon", color = text, fontWeight = FontWeight.Bold)
