@@ -8,6 +8,7 @@ import android.media.MediaRecorder
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.fragment.app.FragmentActivity
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -278,6 +279,42 @@ fun DiaryScreen(onBack:()->Unit, secretMode:Boolean=false){
                 OutlinedTextField(value=secretPin,onValueChange={if(it.length<=12&&it.all(Char::isDigit))secretPin=it},label={Text("Secret Diary number")},singleLine=true)
                 if(!configured)OutlinedTextField(value=secretPinConfirm,onValueChange={if(it.length<=12&&it.all(Char::isDigit))secretPinConfirm=it},label={Text("Confirm number")},singleLine=true)
                 if(secretPinError.isNotBlank())Text(secretPinError,color=MaterialTheme.colorScheme.error)
+                if(configured) {
+                    val activity = context as? FragmentActivity
+                    val biometricReady = activity != null &&
+                        androidx.biometric.BiometricManager.from(activity).canAuthenticate(
+                            androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
+                        ) == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS
+                    if (biometricReady) {
+                        OutlinedButton(onClick = {
+                            val host = context as? FragmentActivity ?: return@OutlinedButton
+                            val prompt = androidx.biometric.BiometricPrompt(
+                                host, host.mainExecutor,
+                                object : androidx.biometric.BiometricPrompt.AuthenticationCallback() {
+                                    override fun onAuthenticationSucceeded(result: androidx.biometric.BiometricPrompt.AuthenticationResult) {
+                                        activeSecret = true
+                                        showSecretPin = false
+                                        secretPin = ""
+                                        secretPinError = ""
+                                        refresh()
+                                    }
+                                }
+                            )
+                            prompt.authenticate(
+                                androidx.biometric.BiometricPrompt.PromptInfo.Builder()
+                                    .setTitle("Open Secret Diary")
+                                    .setSubtitle("Verify with your device biometric")
+                                    .setNegativeButtonText("Use Secret Diary number")
+                                    .setAllowedAuthenticators(androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK)
+                                    .build()
+                            )
+                        }, modifier=Modifier.fillMaxWidth()) {
+                            Icon(Icons.Rounded.Fingerprint, null)
+                            Spacer(Modifier.width(6.dp))
+                            Text("Use fingerprint or device biometrics")
+                        }
+                    }
+                }
             } },
             confirmButton = { TextButton(onClick = {
                 if(configured) {
