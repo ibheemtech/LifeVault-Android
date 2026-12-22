@@ -70,7 +70,6 @@ private fun LifeVaultApp() {
     var darkMode by remember { mutableStateOf(preferences.getBoolean("dark_mode", true)) }
     var selectedModule by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val moduleStateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
-    var moduleBeforeLock by remember { mutableStateOf<String?>(null) }
     var unlockedModules by remember { mutableStateOf<Set<String>>(emptySet()) }
     var backgroundStyle by remember { mutableStateOf(preferences.getString("background_style", "Midnight") ?: "Midnight") }
     var selectedIcon by remember { mutableStateOf(preferences.getString("launcher_icon", "blue") ?: "blue") }
@@ -181,15 +180,9 @@ private fun LifeVaultApp() {
                                 val prompt = androidx.biometric.BiometricPrompt(activity, activity.mainExecutor,
                                     object : androidx.biometric.BiometricPrompt.AuthenticationCallback() {
                                         override fun onAuthenticationSucceeded(result: androidx.biometric.BiometricPrompt.AuthenticationResult) {
-                                            appScope.launch {
-                                                val validation = AuthApi.profile(token.orEmpty())
-                                                if (validation.httpCode == 401 || validation.httpCode == 403) {
-                                                    AppSecurityStore.clearAll(context)
-                                                    token = null; accountEmail = ""; selectedModule = null; pinSetup = false; locked = false
-                                                } else {
-                                                    locked = false
-                                                }
-                                            }
+                                            // Biometric authentication is local to Android.
+                                            // Do not wait for a remote profile request to unlock.
+                                            locked = false
                                         }
                                     })
                                 prompt.authenticate(androidx.biometric.BiometricPrompt.PromptInfo.Builder()
