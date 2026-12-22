@@ -48,3 +48,5 @@ jobs:
 # CI validation trigger for Secret Diary biometric and security changes.
 
 # Rebuild after adding the online translator integration.
+
+# Validate app navigation and background-lock restoration.
