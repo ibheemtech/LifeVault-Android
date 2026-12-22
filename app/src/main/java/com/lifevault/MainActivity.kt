@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.pm.PackageManager
 import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -27,6 +28,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import com.lifevault.security.EncryptedFileStore
@@ -66,7 +68,8 @@ private fun LifeVaultApp() {
     var locked by remember { mutableStateOf(false) }
     var biometricEnabled by remember { mutableStateOf(preferences.getBoolean("biometric_unlock", false)) }
     var darkMode by remember { mutableStateOf(preferences.getBoolean("dark_mode", true)) }
-    var selectedModule by remember { mutableStateOf<String?>(null) }
+    var selectedModule by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val moduleStateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var unlockedModules by remember { mutableStateOf<Set<String>>(emptySet()) }
     var backgroundStyle by remember { mutableStateOf(preferences.getString("background_style", "Midnight") ?: "Midnight") }
     var selectedIcon by remember { mutableStateOf(preferences.getString("launcher_icon", "blue") ?: "blue") }
@@ -83,15 +86,41 @@ private fun LifeVaultApp() {
         }
         initialized = true
     }
+    var backgroundLockJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     DisposableEffect(host, token, pinSetup) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_STOP && token != null && !pinSetup) {
-                locked = true
-                selectedModule = null
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    // External document/photo pickers briefly stop this Activity. Do not lock
+                    // immediately: let Activity Result return to the same screen and save/import.
+                    if (token != null && !pinSetup) {
+                        backgroundLockJob?.cancel()
+                        val timeoutMs = preferences.getLong("auto_lock_timeout_ms", 5 * 60 * 1000L)
+                        if (timeoutMs <= 0L) {
+                            locked = true
+                        } else {
+                            backgroundLockJob = appScope.launch {
+                                kotlinx.coroutines.delay(timeoutMs)
+                                locked = true
+                            }
+                        }
+                    }
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                    backgroundLockJob?.cancel()
+                    backgroundLockJob = null
+                }
+                else -> Unit
             }
         }
         host?.lifecycle?.addObserver(observer)
-        onDispose { host?.lifecycle?.removeObserver(observer) }
+        onDispose {
+            backgroundLockJob?.cancel()
+            host?.lifecycle?.removeObserver(observer)
+        }
+    }
+    BackHandler(enabled = token != null && !locked && selectedModule != null) {
+        selectedModule = null
     }
     val background = when (backgroundStyle) {
         "Aurora" -> Color(0xFF071B26)
@@ -126,7 +155,9 @@ private fun LifeVaultApp() {
                 }
                 locked -> PinUnlockScreen(
                     darkMode, foreground, muted, surface, biometricEnabled, accountEmail, token.orEmpty(),
-                    onUnlocked = { locked = false },
+                    onUnlocked = {
+                        locked = false
+                    },
                     onPinRecovered = { recoveredEmail, recoveredToken, newPin ->
                         AppSecurityStore.setPin(context, newPin)
                         AppSecurityStore.saveSession(context, recoveredEmail, recoveredToken)
@@ -149,15 +180,9 @@ private fun LifeVaultApp() {
                                 val prompt = androidx.biometric.BiometricPrompt(activity, activity.mainExecutor,
                                     object : androidx.biometric.BiometricPrompt.AuthenticationCallback() {
                                         override fun onAuthenticationSucceeded(result: androidx.biometric.BiometricPrompt.AuthenticationResult) {
-                                            appScope.launch {
-                                                val validation = AuthApi.profile(token.orEmpty())
-                                                if (validation.httpCode == 401 || validation.httpCode == 403) {
-                                                    AppSecurityStore.clearAll(context)
-                                                    token = null; accountEmail = ""; selectedModule = null; pinSetup = false; locked = false
-                                                } else {
-                                                    locked = false
-                                                }
-                                            }
+                                            // Biometric authentication is local to Android.
+                                            // Do not wait for a remote profile request to unlock.
+                                            locked = false
                                         }
                                     })
                                 prompt.authenticate(androidx.biometric.BiometricPrompt.PromptInfo.Builder()
@@ -186,7 +211,8 @@ private fun LifeVaultApp() {
             }
         }
     }
-    selectedModule?.let { module ->
+    if (!locked) selectedModule?.let { module ->
+        moduleStateHolder.SaveableStateProvider(module) {
         if (ModuleLockStore.isEnabled(context, module) && module !in unlockedModules) {
             ModuleLockGate(module, darkMode, onVerified = { unlockedModules = unlockedModules + module }, onBack = { selectedModule = null })
         } else if (module == "Settings") {
@@ -231,7 +257,9 @@ private fun LifeVaultApp() {
         else if (module == "Finance") FinanceScreen(onBack = { selectedModule = null })
         else if (module == "Passwords") PasswordsScreen(onBack = { selectedModule = null })
         else if (module == "AI Assistant") LifeVaultAiScreen(onBack = { selectedModule = null })
+        else if (module == "Translator") TranslatorScreen(authToken = token.orEmpty(), onBack = { selectedModule = null })
         else AlertDialog(onDismissRequest = { selectedModule = null }, title = { Text(module) }, text = { Text("This space is planned. We are building its secure functions next.") }, confirmButton = { TextButton(onClick = { selectedModule = null }) { Text("OK") } })
+        }
     }
 }
 
@@ -242,8 +270,8 @@ private fun PinSetupScreen(darkMode: Boolean, foreground: Color, muted: Color, s
     var confirm by remember { mutableStateOf("") }
     var biometric by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("A 6-digit PIN is recommended.") }
-    Column(Modifier.fillMaxSize().background(if (darkMode) Color(0xFF090D18) else Color(0xFFF2F5FB)).padding(22.dp), verticalArrangement = Arrangement.Center) {
-        Card(shape = RoundedCornerShape(25.dp), colors = CardDefaults.cardColors(containerColor = surface)) {
+    Column(Modifier.fillMaxSize().background(Brush.verticalGradient(if (darkMode) listOf(Color(0xFF080D1B), Color(0xFF19284A), Color(0xFF080D1B)) else listOf(Color(0xFFF5F7FC), Color(0xFFE5ECF8)))).padding(22.dp), verticalArrangement = Arrangement.Center) {
+        Card(shape = RoundedCornerShape(30.dp), colors = CardDefaults.cardColors(containerColor = surface), elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)) {
             Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
                 Icon(Icons.Rounded.Security, null, tint = Color(0xFF8B9CFF), modifier = Modifier.size(34.dp))
                 Text("Secure your LifeVault", color = foreground, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -252,8 +280,8 @@ private fun PinSetupScreen(darkMode: Boolean, foreground: Color, muted: Color, s
                     FilterChip(selected = length == 4, onClick = { length = 4; pin = ""; confirm = ""; message = "4 digits are less secure." }, label = { Text("4 digits") })
                     FilterChip(selected = length == 6, onClick = { length = 6; pin = ""; confirm = ""; message = "6 digits recommended." }, label = { Text("6 digits") })
                 }
-                OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(length) }, label = { Text("Create PIN") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(confirm, { confirm = it.filter(Char::isDigit).take(length) }, label = { Text("Confirm PIN") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(length) }, label = { Text("Create security PIN") }, leadingIcon = { Icon(Icons.Rounded.Lock, null) }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
+                OutlinedTextField(confirm, { confirm = it.filter(Char::isDigit).take(length) }, label = { Text("Confirm security PIN") }, leadingIcon = { Icon(Icons.Rounded.Security, null) }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Enable fingerprint / face unlock", color = foreground)
@@ -297,22 +325,19 @@ private fun PinUnlockScreen(darkMode: Boolean, foreground: Color, muted: Color, 
                 Icon(Icons.Rounded.Lock, null, tint = Color(0xFF8B9CFF), modifier = Modifier.size(36.dp))
                 Text("Welcome back", color = foreground, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Text("Your encrypted session is saved on this device.", color = muted)
-                OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(AppSecurityStore.pinLength(context)) }, label = { Text("LifeVault PIN") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(AppSecurityStore.pinLength(context)) }, label = { Text("Security PIN") }, leadingIcon = { Icon(Icons.Rounded.Lock, null) }, visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
                 Button(enabled = !busy && pin.length == AppSecurityStore.pinLength(context), onClick = {
                     scope.launch {
                         busy = true
                         val wait = AppSecurityStore.lockoutRemaining(context)
                         if (wait > 0) message = "Too many attempts. Wait " + ((wait / 1000L) + 1) + " seconds."
                         else if (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { AppSecurityStore.verifyPin(context, pin) }) {
+                            // The local PIN protects the device-bound vault. Do not make an
+                            // internet request on every unlock; network latency must not delay
+                            // access to locally encrypted data. API sessions are checked when
+                            // an online account operation actually needs them.
                             AppSecurityStore.resetPinFailures(context)
-                            val validation = AuthApi.profile(sessionToken)
-                            if (validation.httpCode == 401 || validation.httpCode == 403) {
-                                message = "Your account session has expired. Please sign in again."
-                                onSignOut()
-                            } else {
-                                if (!validation.success) message = "Offline mode: session could not be checked. Your encrypted vault remains available on this device."
-                                onUnlocked()
-                            }
+                            onUnlocked()
                         }
                         else { val delayMs = AppSecurityStore.recordPinFailure(context); message = if (delayMs > 0) "Incorrect PIN. Wait " + (delayMs / 1000L) + " seconds." else "Incorrect PIN. Try again." }
                         pin = ""; busy = false
@@ -374,6 +399,8 @@ private fun AuthScreen(
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
+    var revealPassword by remember { mutableStateOf(false) }
+    var revealConfirmPassword by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Sign in to access your private space.") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -389,20 +416,20 @@ private fun AuthScreen(
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text("LifeVault", color = foreground, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Text("Your life. Securely organised.", color = muted, style = MaterialTheme.typography.bodySmall)
+                Text("LIFEvault", color = foreground, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                Text("YOUR LIFE. YOUR PRIVATE SPACE.", color = muted, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
             }
             Switch(checked = darkMode, onCheckedChange = onTheme)
         }
         Spacer(Modifier.height(30.dp))
-        Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = surface)) {
+        Card(shape = RoundedCornerShape(30.dp), colors = CardDefaults.cardColors(containerColor = surface), elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)) {
             Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
-                Text(if (isRegister) "Create your account" else "Welcome back", color = foreground, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Text(if (isRegister) "Create your secure account" else "Welcome back", color = foreground, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 Text(if (isRegister) "Create your LifeVault login." else "Sign in to continue to your vault.", color = muted)
-                OutlinedTextField(email, { email = it }, label = { Text("Email address") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(password, { password = it }, label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(email, { email = it }, label = { Text("Email address") }, leadingIcon = { Icon(Icons.Rounded.Email, null) }, singleLine = true, modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
+                OutlinedTextField(password, { password = it }, label = { Text("Password") }, leadingIcon = { Icon(Icons.Rounded.Lock, null) }, trailingIcon = { IconButton(onClick = { revealPassword = !revealPassword }) { Icon(if (revealPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, "Show or hide password") } }, singleLine = true, visualTransformation = if (revealPassword) VisualTransformation.None else PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
                 if (isRegister) {
-                    OutlinedTextField(confirmPassword, { confirmPassword = it }, label = { Text("Confirm password") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(confirmPassword, { confirmPassword = it }, label = { Text("Confirm password") }, trailingIcon = { IconButton(onClick = { revealConfirmPassword = !revealConfirmPassword }) { Icon(if (revealConfirmPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, "Show or hide password") } }, singleLine = true, visualTransformation = if (revealConfirmPassword) VisualTransformation.None else PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp))
                     Text("Use at least 12 characters.", color = muted, style = MaterialTheme.typography.bodySmall)
                 }
                 Button(
@@ -505,7 +532,8 @@ private fun Dashboard(
         VaultModule("Calendar", "Plans and reminders", Icons.Rounded.CalendarMonth),
         VaultModule("Alarms", "Wake-up and reminders", Icons.Rounded.Alarm),
         VaultModule("Scanner", "Scan documents", Icons.Rounded.QrCodeScanner),
-        VaultModule("AI Assistant", "Your private personal AI", Icons.Rounded.AutoAwesome)
+        VaultModule("AI Assistant", "Your private personal AI", Icons.Rounded.AutoAwesome),
+        VaultModule("Translator", "English, Hausa, Igbo and Yoruba", Icons.Rounded.Translate)
     )
     Scaffold(
         containerColor = when (backgroundStyle) { "Aurora" -> Color(0xFF071B26); "Sunset" -> Color(0xFF241326); "Forest" -> Color(0xFF0B211B); else -> if (darkMode) Color(0xFF090D18) else Color(0xFFF2F5FB) },
@@ -658,6 +686,8 @@ private fun FilesVaultScreen(onBack: () -> Unit) {
     var status by remember { mutableStateOf("Files are encrypted on this device before being saved.") }
     var busy by remember { mutableStateOf(false) }
     var pendingExport by remember { mutableStateOf<VaultFileInfo?>(null) }
+    var previewName by remember { mutableStateOf<String?>(null) }
+    var previewBytes by remember { mutableStateOf<ByteArray?>(null) }
 
     fun refresh() {
         scope.launch {
@@ -677,6 +707,18 @@ private fun FilesVaultScreen(onBack: () -> Unit) {
             runCatching { EncryptedFileStore.importFile(context, uri, selectedFolder) }
                 .onSuccess { status = "${it.name} was encrypted and saved." }
                 .onFailure { status = it.message ?: "Could not import this file." }
+            refresh()
+        }
+    }
+    val folderImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) scope.launch {
+            busy = true
+            status = "Importing folder and encrypting its files..."
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                EncryptedFileStore.importFolder(context, uri, selectedFolder)
+            }.onSuccess { status = "Imported $it file(s) from the selected folder." }
+                .onFailure { status = it.message ?: "Could not import the selected folder." }
             refresh()
         }
     }
@@ -719,8 +761,11 @@ private fun FilesVaultScreen(onBack: () -> Unit) {
                     Button(onClick = { importLauncher.launch(arrayOf("*/*")) }, enabled = !busy, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Rounded.Add, null); Spacer(Modifier.width(5.dp)); Text("Add file")
                     }
+                    OutlinedButton(onClick = { folderImportLauncher.launch(null) }, enabled = !busy, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Rounded.FolderOpen, null); Spacer(Modifier.width(5.dp)); Text("Add folder")
+                    }
                     OutlinedButton(onClick = { showCreateFolder = true }, enabled = !busy && selectedFolder == "root") {
-                        Icon(Icons.Rounded.CreateNewFolder, null); Spacer(Modifier.width(5.dp)); Text("New folder")
+                        Icon(Icons.Rounded.CreateNewFolder, null); Spacer(Modifier.width(5.dp)); Text("New")
                     }
                 }
             }
@@ -749,7 +794,7 @@ private fun FilesVaultScreen(onBack: () -> Unit) {
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
                 lazyItems(files, key = { it.id }) { file ->
-                    Card(shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E))) {
+                    Card(onClick = { scope.launch { busy = true; runCatching { EncryptedFileStore.readFile(context, file.id, file.folderId) }.onSuccess { (name, bytes) -> previewName = name; previewBytes = bytes }.onFailure { status = it.message ?: "Could not preview this file." }; busy = false } }, shape = RoundedCornerShape(15.dp), colors = CardDefaults.cardColors(containerColor = Color(0xFF151D2E))) {
                         Row(Modifier.fillMaxWidth().padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Rounded.InsertDriveFile, null, tint = Color(0xFF9EAEFF))
                             Spacer(Modifier.width(9.dp))
@@ -757,6 +802,7 @@ private fun FilesVaultScreen(onBack: () -> Unit) {
                                 Text(file.name, color = Color.White, maxLines = 1)
                                 Text("${file.size} bytes • encrypted", color = Color(0xFFA6B2C8), style = MaterialTheme.typography.labelSmall)
                             }
+                            IconButton(onClick = { scope.launch { busy = true; runCatching { EncryptedFileStore.readFile(context, file.id, file.folderId) }.onSuccess { (name, bytes) -> previewName = name; previewBytes = bytes }.onFailure { status = it.message ?: "Could not preview this file." }; busy = false } }) { Icon(Icons.Rounded.Visibility, "Preview", tint = Color(0xFFB9C7FF)) }
                             IconButton(onClick = { pendingExport = file; exportLauncher.launch(file.name) }) {
                                 Icon(Icons.Rounded.FileDownload, "Decrypt and export", tint = Color(0xFFB9C7FF))
                             }
@@ -774,6 +820,12 @@ private fun FilesVaultScreen(onBack: () -> Unit) {
         }
         Text(status, color = Color(0xFFA6B2C8), style = MaterialTheme.typography.bodySmall)
         Text("25 MB per file. Folder names are stored in the app's private storage; file contents remain encrypted. Removing app data can permanently destroy the local key and files.", color = Color(0xFF8996AE), style = MaterialTheme.typography.labelSmall)
+    }
+
+    val openedName = previewName
+    val openedBytes = previewBytes
+    if (openedName != null && openedBytes != null) {
+        VaultFileViewerDialog(openedName, openedBytes) { previewName = null; previewBytes = null }
     }
 
     if (showCreateFolder) {

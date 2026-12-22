@@ -1,5 +1,7 @@
 name: Build LifeVault Android APK
 
+# Rebuild trigger for the latest verified LifeVault source.
+
 on:
   pull_request:
     branches: [ main ]
@@ -42,3 +44,9 @@ jobs:
           name: LifeVault-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+# CI validation trigger for Secret Diary biometric and security changes.
+
+# Rebuild after adding the online translator integration.
+
+# Validate app navigation and background-lock restoration.
