@@ -30,7 +30,7 @@ object LifeVaultBackup {
     private val allowedRoots = setOf(
         "encrypted_vault", "encrypted_finance", "encrypted_notes",
         "encrypted_passwords", "encrypted_recordings", "encrypted_diary",
-        "private_captures"
+        "private_captures", "encrypted_secret_diary"
     )
     private val allowedRootFiles = setOf("calendar_reminders.lvr")
 
