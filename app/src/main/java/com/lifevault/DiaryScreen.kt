@@ -58,6 +58,17 @@ fun DiaryScreen(onBack:()->Unit, secretMode:Boolean=false){
     var recording by remember{mutableStateOf(false)}
     var busy by remember{mutableStateOf(false)}
     var status by remember{mutableStateOf("Your personal life story, kept private and encrypted.")}
+    var activeSecret by remember { mutableStateOf(secretMode) }
+    var showSecretGame by remember { mutableStateOf(false) }
+    var puzzleIndex by remember { mutableIntStateOf(0) }
+    var showSecretPin by remember { mutableStateOf(false) }
+    var secretPin by remember { mutableStateOf("") }
+    var secretPinConfirm by remember { mutableStateOf("") }
+    var secretPinError by remember { mutableStateOf("") }
+    var showSecretSecurity by remember { mutableStateOf(false) }
+    var currentSecretPin by remember { mutableStateOf("") }
+    var newSecretPin by remember { mutableStateOf("") }
+    var confirmSecretPin by remember { mutableStateOf("") }
     val dateFormat=remember{SimpleDateFormat("EEEE, d MMMM yyyy • h:mm a",Locale.getDefault())}
 
     fun refresh(){scope.launch{runCatching{EncryptedDiaryStore.list(context,activeSecret)}.onSuccess{entries=it}.onFailure{status=it.message?:"Could not load diary."}}}
