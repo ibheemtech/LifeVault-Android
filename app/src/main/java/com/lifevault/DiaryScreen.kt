@@ -7,6 +7,7 @@ import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.BackHandler
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.FragmentActivity
 import androidx.compose.foundation.Image
@@ -79,6 +80,13 @@ fun DiaryScreen(onBack:()->Unit, secretMode:Boolean=false){
     val dateFormat=remember{SimpleDateFormat("EEEE, d MMMM yyyy • h:mm a",Locale.getDefault())}
 
     fun refresh(){scope.launch{runCatching{EncryptedDiaryStore.list(context,activeSecret)}.onSuccess{entries=it}.onFailure{status=it.message?:"Could not load diary."}}}
+    BackHandler {
+        when {
+            editorOpen -> { editorOpen=false; editingId=null; refresh() }
+            activeSecret -> { activeSecret=false; refresh() }
+            else -> onBack()
+        }
+    }
     fun newEntry(){editingId=null;title="";body="";photos=emptyList();voice=null;editorOpen=true}
     fun openEntry(id:String){scope.launch{busy=true;runCatching{EncryptedDiaryStore.load(context,id,activeSecret)}.onSuccess{content->editingId=id;title=content.entry.title;body=content.entry.body;photos=content.photos;voice=content.voiceNote;editorOpen=true}.onFailure{status=it.message?:"Could not open entry."};busy=false}}
     val photoPicker=rememberLauncherForActivityResult(ActivityResultContracts.GetMultipleContents()){uris->
