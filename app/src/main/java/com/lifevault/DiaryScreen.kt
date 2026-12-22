@@ -124,7 +124,7 @@ fun DiaryScreen(onBack:()->Unit, secretMode:Boolean=false){
             temp.delete();recordingFile=null
         }
     }
-    LaunchedEffect(Unit){refresh()}
+    LaunchedEffect(activeSecret){refresh()}
     DisposableEffect(Unit){onDispose{runCatching{recorder?.stop()};runCatching{recorder?.release()};recordingFile?.delete();runCatching{voicePlayer?.stop()};runCatching{voicePlayer?.release()};voicePlaybackFile?.delete()}}
     Column(Modifier.fillMaxSize().background(Color(0xFF090D18)).padding(18.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
         Row(verticalAlignment=Alignment.CenterVertically){
