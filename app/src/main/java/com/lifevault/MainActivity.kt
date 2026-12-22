@@ -68,7 +68,8 @@ private fun LifeVaultApp() {
     var locked by remember { mutableStateOf(false) }
     var biometricEnabled by remember { mutableStateOf(preferences.getBoolean("biometric_unlock", false)) }
     var darkMode by remember { mutableStateOf(preferences.getBoolean("dark_mode", true)) }
-    var selectedModule by remember { mutableStateOf<String?>(null) }
+    var selectedModule by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val moduleStateHolder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var moduleBeforeLock by remember { mutableStateOf<String?>(null) }
     var unlockedModules by remember { mutableStateOf<Set<String>>(emptySet()) }
     var backgroundStyle by remember { mutableStateOf(preferences.getString("background_style", "Midnight") ?: "Midnight") }
@@ -97,15 +98,11 @@ private fun LifeVaultApp() {
                         backgroundLockJob?.cancel()
                         val timeoutMs = preferences.getLong("auto_lock_timeout_ms", 5 * 60 * 1000L)
                         if (timeoutMs <= 0L) {
-                            moduleBeforeLock = selectedModule
                             locked = true
-                            selectedModule = null
                         } else {
                             backgroundLockJob = appScope.launch {
                                 kotlinx.coroutines.delay(timeoutMs)
-                                moduleBeforeLock = selectedModule
                                 locked = true
-                                selectedModule = null
                             }
                         }
                     }
@@ -161,8 +158,6 @@ private fun LifeVaultApp() {
                     darkMode, foreground, muted, surface, biometricEnabled, accountEmail, token.orEmpty(),
                     onUnlocked = {
                         locked = false
-                        if (selectedModule == null) selectedModule = moduleBeforeLock
-                        moduleBeforeLock = null
                     },
                     onPinRecovered = { recoveredEmail, recoveredToken, newPin ->
                         AppSecurityStore.setPin(context, newPin)
@@ -170,8 +165,6 @@ private fun LifeVaultApp() {
                         accountEmail = recoveredEmail
                         token = recoveredToken
                         locked = false
-                        if (selectedModule == null) selectedModule = moduleBeforeLock
-                        moduleBeforeLock = null
                     },
                     onSignOut = {
                         val savedToken = token
@@ -195,8 +188,6 @@ private fun LifeVaultApp() {
                                                     token = null; accountEmail = ""; selectedModule = null; pinSetup = false; locked = false
                                                 } else {
                                                     locked = false
-                                                    if (selectedModule == null) selectedModule = moduleBeforeLock
-                                                    moduleBeforeLock = null
                                                 }
                                             }
                                         }
@@ -227,7 +218,8 @@ private fun LifeVaultApp() {
             }
         }
     }
-    selectedModule?.let { module ->
+    if (!locked) selectedModule?.let { module ->
+        moduleStateHolder.SaveableStateProvider(module) {
         if (ModuleLockStore.isEnabled(context, module) && module !in unlockedModules) {
             ModuleLockGate(module, darkMode, onVerified = { unlockedModules = unlockedModules + module }, onBack = { selectedModule = null })
         } else if (module == "Settings") {
@@ -274,6 +266,7 @@ private fun LifeVaultApp() {
         else if (module == "AI Assistant") LifeVaultAiScreen(onBack = { selectedModule = null })
         else if (module == "Translator") TranslatorScreen(authToken = token.orEmpty(), onBack = { selectedModule = null })
         else AlertDialog(onDismissRequest = { selectedModule = null }, title = { Text(module) }, text = { Text("This space is planned. We are building its secure functions next.") }, confirmButton = { TextButton(onClick = { selectedModule = null }) { Text("OK") } })
+        }
     }
 }
 
