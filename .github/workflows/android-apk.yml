@@ -1,6 +1,7 @@
 name: Build LifeVault Android APK
 
 # CI check for background backup, alarm purpose and vault performance changes.
+# Validate backup worker, alarm purpose, and encrypted vault metadata caching.
 
 on:
   pull_request:
