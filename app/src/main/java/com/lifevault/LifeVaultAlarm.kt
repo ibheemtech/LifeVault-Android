@@ -22,18 +22,18 @@ object LifeVaultAlarm {
     private const val PREFS = "lifevault_alarms"
     const val CHANNEL = "lifevault_alarm_channel_v3"
     const val EXTRA_LABEL = "alarm_label"
-    const val EXTRA_ID = "alarm_id"
+    const val EXTRA_ID = "alarm_id"\n    const val EXTRA_PURPOSE = "alarm_purpose"
     const val ACTION_STOP = "com.lifevault.alarm.STOP"
     const val ACTION_SNOOZE = "com.lifevault.alarm.SNOOZE"
 
-    fun saveAndSchedule(context: Context, id: Int, hour: Int, minute: Int, label: String) {
+    fun saveAndSchedule(context: Context, id: Int, hour: Int, minute: Int, label: String, purpose: String = "") {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putInt("hour_$id", hour).putInt("minute_$id", minute)
-            .putString("label_$id", label).putBoolean("enabled_$id", true).apply()
-        schedule(context, id, hour, minute, label)
+            .putString("label_$id", label).putString("purpose_$id", purpose.take(120)).putBoolean("enabled_$id", true).apply()
+        schedule(context, id, hour, minute, label, purpose)
     }
 
-    fun schedule(context: Context, id: Int, hour: Int, minute: Int, label: String) {
+    fun schedule(context: Context, id: Int, hour: Int, minute: Int, label: String, purpose: String = "") {
         val next = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, hour)
             set(Calendar.MINUTE, minute)
@@ -41,18 +41,18 @@ object LifeVaultAlarm {
             set(Calendar.MILLISECOND, 0)
             if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_YEAR, 1)
         }
-        scheduleAt(context, id, label, next.timeInMillis)
+        scheduleAt(context, id, label, purpose, next.timeInMillis)
     }
 
     fun scheduleAfterDelay(context: Context, id: Int, label: String, delayMillis: Long) {
         scheduleAt(context, id, label, System.currentTimeMillis() + delayMillis)
     }
 
-    private fun scheduleAt(context: Context, id: Int, label: String, atMillis: Long) {
+    private fun scheduleAt(context: Context, id: Int, label: String, purpose: String, atMillis: Long) {
         val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val intent = Intent(context, LifeVaultAlarmReceiver::class.java).apply {
             putExtra(EXTRA_ID, id)
-            putExtra(EXTRA_LABEL, label)
+            putExtra(EXTRA_LABEL, label)\n            putExtra(EXTRA_PURPOSE, purpose)
         }
         val pending = PendingIntent.getBroadcast(
             context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -98,7 +98,7 @@ object LifeVaultAlarm {
         (context.getSystemService(Context.ALARM_SERVICE) as AlarmManager).cancel(pending)
         stopRinging(context, id)
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .remove("hour_$id").remove("minute_$id").remove("label_$id").remove("enabled_$id").remove("sound_$id").apply()
+            .remove("hour_$id").remove("minute_$id").remove("label_$id").remove("purpose_$id").remove("enabled_$id").remove("sound_$id").apply()
     }
 
     fun load(context: Context): List<SavedAlarm> {
@@ -107,7 +107,7 @@ object LifeVaultAlarm {
             val id = key.removePrefix("hour_").toIntOrNull() ?: return@mapNotNull null
             if (!prefs.getBoolean("enabled_$id", false)) return@mapNotNull null
             SavedAlarm(id, prefs.getInt("hour_$id", 7), prefs.getInt("minute_$id", 0),
-                prefs.getString("label_$id", "LifeVault alarm") ?: "LifeVault alarm")
+                prefs.getString("label_$id", "LifeVault alarm") ?: "LifeVault alarm",\n                prefs.getString("purpose_$id", "") ?: "")
         }.sortedWith(compareBy<SavedAlarm> { it.hour }.thenBy { it.minute })
     }
 
@@ -165,7 +165,7 @@ object LifeVaultAlarm {
     }
 }
 
-data class SavedAlarm(val id: Int, val hour: Int, val minute: Int, val label: String)
+data class SavedAlarm(val id: Int, val hour: Int, val minute: Int, val label: String, val purpose: String = "")
 
 class LifeVaultAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -219,7 +219,7 @@ class LifeVaultAlarmBootReceiver : BroadcastReceiver() {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 LifeVaultAlarm.load(context).forEach { alarm ->
-                    LifeVaultAlarm.schedule(context, alarm.id, alarm.hour, alarm.minute, alarm.label)
+                    LifeVaultAlarm.schedule(context, alarm.id, alarm.hour, alarm.minute, alarm.label, alarm.purpose)
                 }
                 runCatching {
                     EncryptedReminderStore.list(context)
