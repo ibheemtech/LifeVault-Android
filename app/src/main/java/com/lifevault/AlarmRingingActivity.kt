@@ -102,7 +102,7 @@ class AlarmRingingActivity : Activity() {
         }
         val snooze = makeButton("SNOOZE  ·  5 MINUTES", Color.rgb(74, 105, 178), Color.WHITE)
         snooze.setOnClickListener {
-            LifeVaultAlarm.scheduleAfterDelay(this, alarmId, alarmLabel, 5 * 60 * 1000L)
+            LifeVaultAlarm.scheduleAfterDelay(this, alarmId, alarmLabel, 5 * 60 * 1000L, alarmPurpose)
             stopCurrentAlarm()
             finish()
         }
