@@ -83,7 +83,7 @@ fun AlarmScreen(onBack: () -> Unit) {
                     Text(if (editing == null) "Choose time" else "Update alarm time")
                 }
                 if (editing != null) {
-                    TextButton(onClick = { editing = null; label = "LifeVault alarm"; selectedSound = null; soundLabel = "Default alarm sound" }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Cancel editing") }
+                    TextButton(onClick = { editing = null; label = "LifeVault alarm"; purpose = ""; selectedSound = null; soundLabel = "Default alarm sound" }, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Cancel editing") }
                 }
             }
         }
