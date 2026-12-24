@@ -12,6 +12,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -39,6 +40,8 @@ fun TranslatorScreen(authToken: String, onBack: () -> Unit) {
     var output by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("Choose languages and enter text to translate.") }
     var busy by remember { mutableStateOf(false) }
+    var offlineMode by remember { mutableStateOf(false) }
+    val context = LocalContext.current
     var showSourceMenu by remember { mutableStateOf(false) }
     var showTargetMenu by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -66,8 +69,13 @@ fun TranslatorScreen(authToken: String, onBack: () -> Unit) {
                 Spacer(Modifier.width(9.dp))
                 Text("Nigerian language translator", style = MaterialTheme.typography.titleLarge)
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !offlineMode, onClick = { offlineMode = false }, label = { Text("Online") })
+                FilterChip(selected = offlineMode, onClick = { offlineMode = true }, label = { Text("Offline") })
+            }
             Text(
-                "Online translation • English, Hausa, Igbo and Yoruba",
+                if (offlineMode) "On-device translation • English, Hausa, Igbo and Yoruba"
+                else "Online translation • English, Hausa, Igbo and Yoruba",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -111,7 +119,8 @@ fun TranslatorScreen(authToken: String, onBack: () -> Unit) {
                 maxLines = 9
             )
             Text(
-                "${input.length}/2000 characters. Your text is sent to the translation provider only when you tap Translate. Do not enter passwords or other confidential information.",
+                if (offlineMode) "${input.length}/2000 characters. Translation runs on this device after the small language model is downloaded."
+                else "${input.length}/2000 characters. Your text is sent to the translation provider only when you tap Translate. Do not enter passwords or other confidential information.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -120,24 +129,48 @@ fun TranslatorScreen(authToken: String, onBack: () -> Unit) {
                     scope.launch {
                         busy = true
                         output = ""
-                        status = "Translating…"
-                        val result = requestLifeVaultTranslation(authToken, input.trim(), source.code, target.code)
-                        if (result.first != null) {
-                            output = result.first!!
-                            status = "Translation complete."
+                        status = if (offlineMode) "Preparing offline translation…" else "Translating…"
+                        if (offlineMode) {
+                            runCatching {
+                                OfflineTranslation.translate(
+                                    context = context,
+                                    text = input.trim(),
+                                    source = source.code,
+                                    target = target.code,
+                                    onProgress = { progress -> status = progress },
+                                )
+                            }.onSuccess {
+                                output = it
+                                status = "Offline translation complete."
+                            }.onFailure {
+                                status = it.message ?: "Offline translation failed. Please try again."
+                            }
                         } else {
-                            status = result.second
+                            val result = requestLifeVaultTranslation(authToken, input.trim(), source.code, target.code)
+                            if (result.first != null) {
+                                output = result.first!!
+                                status = "Translation complete."
+                            } else {
+                                status = result.second
+                            }
                         }
                         busy = false
                     }
                 },
-                enabled = !busy && input.isNotBlank() && authToken.isNotBlank(),
+                enabled = !busy && input.isNotBlank() && (offlineMode || authToken.isNotBlank()) &&
+                    (!offlineMode || OfflineTranslation.isSupported()),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 else Text("Translate")
             }
-            if (authToken.isBlank()) {
+            if (offlineMode && !OfflineTranslation.isSupported()) {
+                Text(
+                    "Offline translation is available in the QVAC Android 10+ ARM64 build. This standard build continues to support online translation.",
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            if (!offlineMode && authToken.isBlank()) {
                 Text("Please sign in again to use online translation.", color = MaterialTheme.colorScheme.error)
             }
             Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

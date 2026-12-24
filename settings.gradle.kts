@@ -11,6 +11,12 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        exclusiveContent {
+            forRepository { maven("https://jitpack.io") }
+            filter { includeGroupByRegex("com\\.github\\.holepunchto\\..*") }
+        }
+        // Populated by CI from the official QVAC Android speech SDK release archive.
+        maven { url = uri("$rootDir/qvac-maven-repository") }
     }
 }
 
