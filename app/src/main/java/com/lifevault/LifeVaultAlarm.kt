@@ -22,7 +22,8 @@ object LifeVaultAlarm {
     private const val PREFS = "lifevault_alarms"
     const val CHANNEL = "lifevault_alarm_channel_v3"
     const val EXTRA_LABEL = "alarm_label"
-    const val EXTRA_ID = "alarm_id"\n    const val EXTRA_PURPOSE = "alarm_purpose"
+    const val EXTRA_ID = "alarm_id"
+    const val EXTRA_PURPOSE = "alarm_purpose"
     const val ACTION_STOP = "com.lifevault.alarm.STOP"
     const val ACTION_SNOOZE = "com.lifevault.alarm.SNOOZE"
 
@@ -52,7 +53,8 @@ object LifeVaultAlarm {
         val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         val intent = Intent(context, LifeVaultAlarmReceiver::class.java).apply {
             putExtra(EXTRA_ID, id)
-            putExtra(EXTRA_LABEL, label)\n            putExtra(EXTRA_PURPOSE, purpose)
+            putExtra(EXTRA_LABEL, label)
+            putExtra(EXTRA_PURPOSE, purpose)
         }
         val pending = PendingIntent.getBroadcast(
             context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -107,7 +109,8 @@ object LifeVaultAlarm {
             val id = key.removePrefix("hour_").toIntOrNull() ?: return@mapNotNull null
             if (!prefs.getBoolean("enabled_$id", false)) return@mapNotNull null
             SavedAlarm(id, prefs.getInt("hour_$id", 7), prefs.getInt("minute_$id", 0),
-                prefs.getString("label_$id", "LifeVault alarm") ?: "LifeVault alarm",\n                prefs.getString("purpose_$id", "") ?: "")
+                prefs.getString("label_$id", "LifeVault alarm") ?: "LifeVault alarm",
+                prefs.getString("purpose_$id", "") ?: "")
         }.sortedWith(compareBy<SavedAlarm> { it.hour }.thenBy { it.minute })
     }
 
@@ -137,7 +140,7 @@ object LifeVaultAlarm {
         createChannel(context)
         val openIntent = PendingIntent.getActivity(
             context, id, Intent(context, AlarmRingingActivity::class.java).apply {
-                putExtra(EXTRA_ID, id); putExtra(EXTRA_LABEL, label)
+                putExtra(EXTRA_ID, id); putExtra(EXTRA_LABEL, label); putExtra(EXTRA_PURPOSE, purpose)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
