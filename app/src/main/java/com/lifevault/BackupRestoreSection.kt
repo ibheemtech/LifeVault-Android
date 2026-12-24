@@ -13,7 +13,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import com.lifevault.security.LifeVaultBackup
-import kotlinx.coroutines.launch\nimport kotlinx.coroutines.delay\nimport java.util.UUID\nimport androidx.work.WorkManager\nimport androidx.work.WorkInfo
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import java.util.UUID
+import androidx.work.WorkManager
+import androidx.work.WorkInfo
 
 @Composable
 fun BackupRestoreSection() {
@@ -22,7 +26,9 @@ fun BackupRestoreSection() {
     var action by remember { mutableStateOf<String?>(null) }
     var password by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("Create a protected backup to move your LifeVault data to another device.") }
-    var busy by remember { mutableStateOf(false) }\n    var activeWorkId by remember { mutableStateOf<UUID?>(null) }\n    var progress by remember { mutableIntStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    var activeWorkId by remember { mutableStateOf<UUID?>(null) }
+    var progress by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(activeWorkId) {
         val id = activeWorkId ?: return@LaunchedEffect
@@ -58,7 +64,7 @@ fun BackupRestoreSection() {
                 runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
                 val secret = password.toCharArray()
                 try { activeWorkId = BackupWork.enqueue(context, "export", uri, secret) }
-                finally { secret.fill('\\u0000') }
+                finally { secret.fill('\u0000') }
                 busy = true
                 progress = 0
                 status = "Backup queued. It will continue in the background; watch the LifeVault notification for progress."
@@ -78,7 +84,7 @@ fun BackupRestoreSection() {
                 context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 val secret = password.toCharArray()
                 try { activeWorkId = BackupWork.enqueue(context, "restore", uri, secret) }
-                finally { secret.fill('\\u0000') }
+                finally { secret.fill('\u0000') }
                 busy = true
                 progress = 0
                 status = "Restore queued. It will continue in the background; watch the LifeVault notification for progress."
