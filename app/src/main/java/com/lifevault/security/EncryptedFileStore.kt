@@ -228,6 +228,8 @@ object EncryptedFileStore {
 
     suspend fun deleteFile(context: Context, id: String, folderId: String = ROOT_FOLDER) = withContext(Dispatchers.IO) {
         val file = vaultFile(context, id, folderId)
-        if (file.exists()) check(file.delete()) { "Could not delete the encrypted file." }\n        context.getSharedPreferences("vault_file_index", Context.MODE_PRIVATE).edit()\n            .remove("name_$id").remove("size_$id").apply()
+        if (file.exists()) check(file.delete()) { "Could not delete the encrypted file." }
+        context.getSharedPreferences("vault_file_index", Context.MODE_PRIVATE).edit()
+            .remove("name_$id").remove("size_$id").apply()
     }
 }
