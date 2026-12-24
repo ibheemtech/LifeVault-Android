@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -70,9 +71,9 @@ fun VaultFileViewerDialog(name: String, bytes: ByteArray, onDismiss: () -> Unit)
                     PdfRenderer(descriptor).use { renderer ->
                         val pages = mutableListOf<Bitmap>()
                         // Render pages lazily in bounded batches to avoid loading an entire large PDF into RAM.
-                        for (index in 0 until minOf(renderer.pageCount, 300)) {
+                        for (index in 0 until minOf(renderer.pageCount, 40)) {
                             renderer.openPage(index).use { page ->
-                                val width = minOf(page.width, 1400)
+                                val width = minOf(page.width, 1100)
                                 val height = (width.toFloat() * page.height / page.width).toInt().coerceAtLeast(1)
                                 val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
                                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
@@ -120,7 +121,7 @@ fun VaultFileViewerDialog(name: String, bytes: ByteArray, onDismiss: () -> Unit)
                                 Image(bitmap.asImageBitmap(), null, modifier = Modifier.fillMaxWidth())
                             }
                         }
-                        if (pdfPages.size == 300) Text("Showing the first 300 pages.")
+                        if (pdfPages.size == 40) Text("Showing the first 40 pages in this preview.")
                     }
                     isImage -> {
                         if (loading) CircularProgressIndicator()
