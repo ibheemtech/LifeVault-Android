@@ -140,7 +140,7 @@ object LifeVaultAlarm {
         createChannel(context)
         val openIntent = PendingIntent.getActivity(
             context, id, Intent(context, AlarmRingingActivity::class.java).apply {
-                putExtra(EXTRA_ID, id); putExtra(EXTRA_LABEL, label); putExtra(EXTRA_PURPOSE, purpose)
+                putExtra(EXTRA_ID, id); putExtra(EXTRA_LABEL, label); putExtra(EXTRA_PURPOSE, purpose); putExtra(EXTRA_PURPOSE, purpose)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -173,7 +173,7 @@ data class SavedAlarm(val id: Int, val hour: Int, val minute: Int, val label: St
 class LifeVaultAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getIntExtra(LifeVaultAlarm.EXTRA_ID, 0)
-        val label = intent.getStringExtra(LifeVaultAlarm.EXTRA_LABEL) ?: "LifeVault alarm"
+        val label = intent.getStringExtra(LifeVaultAlarm.EXTRA_LABEL) ?: "LifeVault alarm"\n        val purpose = intent.getStringExtra(LifeVaultAlarm.EXTRA_PURPOSE) ?: ""
         try {
             androidx.core.content.ContextCompat.startForegroundService(
                 context, Intent(context, LifeVaultAlarmRingingService::class.java).apply {
@@ -201,7 +201,7 @@ class LifeVaultAlarmActionReceiver : BroadcastReceiver() {
                 val label = intent.getStringExtra(LifeVaultAlarm.EXTRA_LABEL) ?: "LifeVault alarm"
                 context.stopService(Intent(context, LifeVaultAlarmRingingService::class.java))
                 NotificationManagerCompat.from(context).cancel(id)
-                LifeVaultAlarm.scheduleAfterDelay(context, id, label, 5 * 60 * 1000L)
+                LifeVaultAlarm.scheduleAfterDelay(context, id, label, 5 * 60 * 1000L, purpose)
             }
         }
     }
