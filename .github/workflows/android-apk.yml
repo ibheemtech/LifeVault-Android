@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [ main ]
   push:
-    branches: [ main, feature/offline-translator-qvac-prototype ]
+    branches: [ main, feature/offline-translator-qvac-prototype, feature/backup-background-progress-alarm-purpose-vault-speed ]
   workflow_dispatch:
 
 jobs:
