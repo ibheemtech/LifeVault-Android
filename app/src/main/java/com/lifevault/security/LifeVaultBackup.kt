@@ -34,9 +34,9 @@ object LifeVaultBackup {
     )
     private val allowedRootFiles = setOf("calendar_reminders.lvr")
 
-    suspend fun export(context: Context, destination: Uri, password: CharArray) = withContext(Dispatchers.IO) {
+    suspend fun export(context: Context, destination: Uri, password: CharArray, onProgress: (Int) -> Unit = {}) = withContext(Dispatchers.IO) {\n        onProgress(0)
         require(password.size >= 10) { "Use a backup password with at least 10 characters." }
-        val entries = collectEntries(context)
+        val entries = collectEntries(context)\n        onProgress(25)
         require(entries.size <= MAX_ENTRIES) { "This backup contains too many items." }
         val plainBuffer = ByteArrayOutputStream()
         DataOutputStream(BufferedOutputStream(plainBuffer)).use { out ->
@@ -47,11 +47,11 @@ object LifeVaultBackup {
                 out.write(entry.second)
             }
         }
-        val plain = plainBuffer.toByteArray()
+        val plain = plainBuffer.toByteArray()\n        onProgress(40)
         require(plain.size.toLong() <= MAX_BACKUP_BYTES) { "Backup is larger than the 512 MB limit." }
         val salt = ByteArray(SALT_SIZE).also(SecureRandom()::nextBytes)
         val iv = ByteArray(IV_SIZE).also(SecureRandom()::nextBytes)
-        val key = deriveKey(password, salt)
+        val key = deriveKey(password, salt)\n        onProgress(55)
         val header = ByteArrayOutputStream().also { b ->
             DataOutputStream(b).use { d ->
                 d.write(MAGIC); d.writeInt(VERSION); d.writeInt(ITERATIONS); d.write(salt); d.write(iv)
@@ -60,7 +60,7 @@ object LifeVaultBackup {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
         cipher.updateAAD(header)
-        val encrypted = cipher.doFinal(plain)
+        val encrypted = cipher.doFinal(plain)\n        onProgress(85)
         context.contentResolver.openOutputStream(destination, "w")?.use { stream ->
             stream.write(header)
             stream.write(encrypted)
@@ -70,7 +70,7 @@ object LifeVaultBackup {
         encrypted.fill(0)
     }
 
-    suspend fun restore(context: Context, source: Uri, password: CharArray): Int = withContext(Dispatchers.IO) {
+    suspend fun restore(context: Context, source: Uri, password: CharArray, onProgress: (Int) -> Unit = {}): Int = withContext(Dispatchers.IO) {\n        onProgress(0)
         require(password.size >= 10) { "Enter the backup password." }
         val raw = context.contentResolver.openInputStream(source)?.use { input ->
             val output = ByteArrayOutputStream()
@@ -85,7 +85,7 @@ object LifeVaultBackup {
             }
             output.toByteArray()
         } ?: error("Could not read the selected backup.")
-        val headerSize = MAGIC.size + 4 + 4 + SALT_SIZE + IV_SIZE
+        onProgress(20)\n        val headerSize = MAGIC.size + 4 + 4 + SALT_SIZE + IV_SIZE
         require(raw.size > headerSize + 16) { "This backup file is incomplete." }
         val header = raw.copyOfRange(0, headerSize)
         val parsed = DataInputStream(ByteArrayInputStream(header))
@@ -104,7 +104,7 @@ object LifeVaultBackup {
         } catch (_: Exception) {
             error("The backup password is incorrect, or the backup file has been damaged.")
         }
-        val decoded = ArrayList<Pair<String, ByteArray>>()
+        onProgress(65)\n        val decoded = ArrayList<Pair<String, ByteArray>>()
         DataInputStream(ByteArrayInputStream(plain)).use { input ->
             val count = input.readInt()
             require(count in 0..MAX_ENTRIES) { "Invalid backup contents." }
@@ -124,7 +124,7 @@ object LifeVaultBackup {
                 require(name.isNotBlank() && name.length <= 60) { "Invalid folder metadata." }
             }
         }
-        decoded.forEach { (relative, bytes) ->
+        onProgress(75)\n        decoded.forEachIndexed { index, (relative, bytes) ->
             val target = File(context.filesDir, relative)
             require(target.canonicalPath.startsWith(context.filesDir.canonicalPath + File.separator)) {
                 "Unsafe backup path."
