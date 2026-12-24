@@ -28,7 +28,8 @@ class LifeVaultAlarmRingingService : Service() {
             stopRinging(id)
             return START_NOT_STICKY
         }
-        val label = intent?.getStringExtra(LifeVaultAlarm.EXTRA_LABEL) ?: "LifeVault alarm"\n        val purpose = intent?.getStringExtra(LifeVaultAlarm.EXTRA_PURPOSE) ?: ""
+        val label = intent?.getStringExtra(LifeVaultAlarm.EXTRA_LABEL) ?: "LifeVault alarm"
+        val purpose = intent?.getStringExtra(LifeVaultAlarm.EXTRA_PURPOSE) ?: ""
         activeId = id
         try {
             val notification = LifeVaultAlarm.ringingNotification(this, id, label, purpose)
