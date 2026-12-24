@@ -1,5 +1,7 @@
 name: Build LifeVault Android APK
 
+# CI check for background backup, alarm purpose and vault performance changes.
+
 on:
   pull_request:
     branches: [ main ]
