@@ -137,7 +137,7 @@ object LifeVaultAlarm {
         }
     }
 
-    fun ringingNotification(context: Context, id: Int, label: String): Notification {
+    fun ringingNotification(context: Context, id: Int, label: String, purpose: String = ""): Notification {
         createChannel(context)
         val openIntent = PendingIntent.getActivity(
             context, id, Intent(context, AlarmRingingActivity::class.java).apply {
@@ -187,7 +187,7 @@ class LifeVaultAlarmReceiver : BroadcastReceiver() {
             )
         } catch (_: Exception) {
             // If the device blocks foreground-service launch, retain a visible alarm alert.
-            try { NotificationManagerCompat.from(context).notify(id, LifeVaultAlarm.ringingNotification(context, id, label)) }
+            try { NotificationManagerCompat.from(context).notify(id, LifeVaultAlarm.ringingNotification(context, id, label, purpose)) }
             catch (_: SecurityException) { }
         }
     }
