@@ -32,6 +32,7 @@ fun AlarmScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var alarms by remember { mutableStateOf(LifeVaultAlarm.load(context)) }
     var label by remember { mutableStateOf("LifeVault alarm") }
+    var purpose by remember { mutableStateOf("") }
     var showPicker by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<SavedAlarm?>(null) }
     var selectedSound by remember { mutableStateOf<Uri?>(null) }
@@ -67,6 +68,7 @@ fun AlarmScreen(onBack: () -> Unit) {
             Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(if (editing == null) "Create an alarm" else "Edit alarm", color = Color.White, fontWeight = FontWeight.SemiBold)
                 OutlinedTextField(value = label, onValueChange = { label = it.take(60) }, label = { Text("Alarm name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = purpose, onValueChange = { purpose = it.take(120) }, label = { Text("What is this alarm for? (Optional)") }, supportingText = { Text("Add a short reason or reminder, or leave it blank.") }, modifier = Modifier.fillMaxWidth(), maxLines = 2)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.MusicNote, tint = Color(0xFF9EAEFF), contentDescription = null)
                     Spacer(Modifier.width(9.dp))
@@ -115,12 +117,14 @@ fun AlarmScreen(onBack: () -> Unit) {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(String.format(Locale.getDefault(), "%02d:%02d", alarm.hour, alarm.minute), color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
                             Text(alarm.label, color = Color(0xFFA6B2C8), style = MaterialTheme.typography.bodySmall)
+                            if (alarm.purpose.isNotBlank()) Text(alarm.purpose, color = Color(0xFFB9C7FF), style = MaterialTheme.typography.labelSmall)
                             Text(if (passed) "Done · time has passed today" else "Upcoming", color = if (passed) Color(0xFF79C9A2) else Color(0xFF9EAEFF), style = MaterialTheme.typography.labelSmall)
                             if (LifeVaultAlarm.soundUri(context, alarm.id) != null) Text("♪ Custom sound", color = Color(0xFFB9C7FF), style = MaterialTheme.typography.labelSmall)
                         }
                         IconButton(onClick = {
                             editing = alarm
                             label = alarm.label
+                            purpose = alarm.purpose
                             selectedSound = LifeVaultAlarm.soundUri(context, alarm.id)
                             soundLabel = if (selectedSound == null) "Default alarm sound" else "Custom audio selected"
                         }) { Icon(Icons.Rounded.Edit, "Edit alarm", tint = Color(0xFFB9C7FF)) }
@@ -146,11 +150,12 @@ fun AlarmScreen(onBack: () -> Unit) {
             confirmButton = {
                 TextButton(onClick = {
                     val id = editing?.id ?: (System.currentTimeMillis() % Int.MAX_VALUE).toInt()
-                    LifeVaultAlarm.saveAndSchedule(context, id, timeState.hour, timeState.minute, label.ifBlank { "LifeVault alarm" })
+                    LifeVaultAlarm.saveAndSchedule(context, id, timeState.hour, timeState.minute, label.ifBlank { "LifeVault alarm" }, purpose)
                     LifeVaultAlarm.setSound(context, id, selectedSound?.toString())
                     alarms = LifeVaultAlarm.load(context)
                     editing = null
                     label = "LifeVault alarm"
+                    purpose = ""
                     selectedSound = null
                     soundLabel = "Default alarm sound"
                     showPicker = false
