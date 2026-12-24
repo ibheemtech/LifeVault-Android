@@ -79,10 +79,17 @@ object QvacOfflineTranslator {
     ): String {
         val modelSource =
             "$MODEL_BASE/$direction/$MODEL_SIZE/intgemm/model.intgemm.alphas.bin?download=true"
+        // QVAC requires explicit vocabulary sources for HTTP(S) model URLs.
+        // AfriNano keeps one shared SentencePiece vocabulary beside each
+        // directional model file on Hugging Face.
+        val vocabularySource =
+            "$MODEL_BASE/$direction/$MODEL_SIZE/intgemm/vocab.spm"
         val config = buildJsonObject {
             put("engine", "Bergamot")
             put("from", source)
             put("to", target)
+            put("srcVocabSrc", vocabularySource)
+            put("dstVocabSrc", vocabularySource)
             put("beamSize", 1)
             put("normalize", 1)
             if (direction == "en-xx") put("targetTag", true)
