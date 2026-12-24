@@ -96,3 +96,83 @@ fun BackupRestoreSection() {
             action = null
         }
     }
+
+    Card(shape = RoundedCornerShape(22.dp)) {
+        Column(
+            Modifier.fillMaxWidth().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(11.dp)
+        ) {
+            Icon(Icons.Rounded.Lock, contentDescription = null)
+            Text("Backup & restore", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Move your encrypted LifeVault data to another device. Backup and restore continue in the background.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Button(
+                onClick = { password = ""; action = "export" },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.Backup, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Export full encrypted backup")
+            }
+            OutlinedButton(
+                onClick = { password = ""; action = "restore" },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.Restore, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("Restore from backup")
+            }
+            if (busy) {
+                LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+                Text("$progress% complete · continues in background", style = MaterialTheme.typography.labelSmall)
+            }
+            Text(status, style = MaterialTheme.typography.bodySmall)
+            Text(
+                "The .lvbackup file is encrypted with AES-256-GCM. Keep your backup password safe; LifeVault cannot recover it.",
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+    }
+
+    if (action != null) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) { action = null; password = "" } },
+            title = { Text(if (action == "export") "Protect your backup" else "Unlock your backup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        if (action == "export")
+                            "Create a backup password of at least 10 characters. You will need it to restore this file."
+                        else
+                            "Enter the password used when this LifeVault backup was created."
+                    )
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text("Backup password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !busy && password.length >= if (action == "export") 10 else 1,
+                    onClick = {
+                        if (action == "export") exportPicker.launch("LifeVault_Backup.lvbackup")
+                        else importPicker.launch(arrayOf("*/*"))
+                    }
+                ) { Text(if (action == "export") "Choose save location" else "Choose backup file") }
+            },
+            dismissButton = {
+                TextButton(onClick = { action = null; password = "" }, enabled = !busy) { Text("Cancel") }
+            }
+        )
+    }
+}
