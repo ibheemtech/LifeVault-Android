@@ -2,7 +2,7 @@ name: Build LifeVault Android APK
 
 on:
   pull_request:
-    branches: [ main ]
+    branches: [ main, feature/offline-translator-qvac-prototype ]
   push:
     branches: [ main, feature/offline-translator-qvac-prototype ]
   workflow_dispatch:
