@@ -73,6 +73,7 @@ object LifeVaultBackup {
         } ?: error("Could not create the backup file.")
         plain.fill(0)
         encrypted.fill(0)
+        onProgress(100)
     }
 
     suspend fun restore(context: Context, source: Uri, password: CharArray, onProgress: (Int) -> Unit = {}): Int = withContext(Dispatchers.IO) {
@@ -148,6 +149,8 @@ object LifeVaultBackup {
             }
         }
         plain.fill(0)
+        context.getSharedPreferences("vault_file_index", Context.MODE_PRIVATE).edit().clear().apply()
+        onProgress(100)
         decoded.size
     }
 
