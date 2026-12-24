@@ -150,6 +150,7 @@ object LifeVaultAlarm {
                 this.action = action
                 putExtra(EXTRA_ID, id)
                 putExtra(EXTRA_LABEL, label)
+                putExtra(EXTRA_PURPOSE, purpose)
             }, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(context, CHANNEL)
@@ -181,6 +182,7 @@ class LifeVaultAlarmReceiver : BroadcastReceiver() {
                 context, Intent(context, LifeVaultAlarmRingingService::class.java).apply {
                     putExtra(LifeVaultAlarm.EXTRA_ID, id)
                     putExtra(LifeVaultAlarm.EXTRA_LABEL, label)
+                    putExtra(LifeVaultAlarm.EXTRA_PURPOSE, purpose)
                 }
             )
         } catch (_: Exception) {
@@ -201,6 +203,7 @@ class LifeVaultAlarmActionReceiver : BroadcastReceiver() {
             }
             LifeVaultAlarm.ACTION_SNOOZE -> {
                 val label = intent.getStringExtra(LifeVaultAlarm.EXTRA_LABEL) ?: "LifeVault alarm"
+                val purpose = intent.getStringExtra(LifeVaultAlarm.EXTRA_PURPOSE) ?: ""
                 context.stopService(Intent(context, LifeVaultAlarmRingingService::class.java))
                 NotificationManagerCompat.from(context).cancel(id)
                 LifeVaultAlarm.scheduleAfterDelay(context, id, label, 5 * 60 * 1000L, purpose)
