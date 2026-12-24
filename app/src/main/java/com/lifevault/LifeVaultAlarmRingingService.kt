@@ -28,10 +28,10 @@ class LifeVaultAlarmRingingService : Service() {
             stopRinging(id)
             return START_NOT_STICKY
         }
-        val label = intent?.getStringExtra(LifeVaultAlarm.EXTRA_LABEL) ?: "LifeVault alarm"
+        val label = intent?.getStringExtra(LifeVaultAlarm.EXTRA_LABEL) ?: "LifeVault alarm"\n        val purpose = intent?.getStringExtra(LifeVaultAlarm.EXTRA_PURPOSE) ?: ""
         activeId = id
         try {
-            val notification = LifeVaultAlarm.ringingNotification(this, id, label)
+            val notification = LifeVaultAlarm.ringingNotification(this, id, label, purpose)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(id, notification, android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             } else startForeground(id, notification)
