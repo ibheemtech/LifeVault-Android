@@ -14,6 +14,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import com.lifevault.security.LifeVaultBackup
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import java.util.UUID
+import androidx.work.WorkManager
+import androidx.work.WorkInfo
 
 @Composable
 fun BackupRestoreSection() {
@@ -23,27 +27,50 @@ fun BackupRestoreSection() {
     var password by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("Create a protected backup to move your LifeVault data to another device.") }
     var busy by remember { mutableStateOf(false) }
+    var activeWorkId by remember { mutableStateOf<UUID?>(null) }
+    var progress by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(activeWorkId) {
+        val id = activeWorkId ?: return@LaunchedEffect
+        while (true) {
+            val info = runCatching { WorkManager.getInstance(context).getWorkInfoById(id).get() }.getOrNull()
+            if (info != null) {
+                progress = info.progress.getInt(BackupWork.KEY_PROGRESS, progress)
+                status = info.progress.getString(BackupWork.KEY_STATUS)
+                    ?: when (info.state) {
+                        WorkInfo.State.ENQUEUED -> "Waiting to run in background…"
+                        WorkInfo.State.RUNNING -> "Working in background…"
+                        WorkInfo.State.SUCCEEDED -> "Backup task completed successfully."
+                        WorkInfo.State.FAILED -> info.outputData.getString("error") ?: "Backup task failed."
+                        WorkInfo.State.CANCELLED -> "Backup task cancelled."
+                        else -> status
+                    }
+                if (info.state.isFinished) {
+                    busy = false
+                    activeWorkId = null
+                    progress = if (info.state == WorkInfo.State.SUCCEEDED) 100 else 0
+                    break
+                }
+            }
+            delay(700)
+        }
+    }
 
     val exportPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
         if (uri != null) {
-            scope.launch {
+            runCatching {
+                runCatching { context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION) }
+                val secret = password.toCharArray()
+                try { activeWorkId = BackupWork.enqueue(context, "export", uri, secret) }
+                finally { secret.fill('\u0000') }
                 busy = true
-                status = "Encrypting your LifeVault backup…"
-                try {
-                    val secret = password.toCharArray()
-                    try { LifeVaultBackup.export(context, uri, secret) }
-                    finally { secret.fill(0.toChar()) }
-                    status = "Encrypted backup exported successfully."
-                } catch (error: Exception) {
-                    status = error.message ?: "Backup export failed."
-                } finally {
-                    password = ""
-                    busy = false
-                    action = null
-                }
-            }
+                progress = 0
+                status = "Backup queued. It will continue in the background; watch the LifeVault notification for progress."
+            }.onFailure { status = it.message ?: "Could not start backup."; busy = false }
+            password = ""
+            action = null
         } else {
             password = ""
             action = null
@@ -53,22 +80,17 @@ fun BackupRestoreSection() {
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            scope.launch {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val secret = password.toCharArray()
+                try { activeWorkId = BackupWork.enqueue(context, "restore", uri, secret) }
+                finally { secret.fill('\u0000') }
                 busy = true
-                status = "Checking and restoring your encrypted backup…"
-                try {
-                    val secret = password.toCharArray()
-                    val count = try { LifeVaultBackup.restore(context, uri, secret) }
-                    finally { secret.fill(0.toChar()) }
-                    status = "Restore completed. $count backup items were restored. Reopen the affected sections to refresh their contents."
-                } catch (error: Exception) {
-                    status = error.message ?: "Backup restore failed."
-                } finally {
-                    password = ""
-                    busy = false
-                    action = null
-                }
-            }
+                progress = 0
+                status = "Restore queued. It will continue in the background; watch the LifeVault notification for progress."
+            }.onFailure { status = it.message ?: "Could not start restore."; busy = false }
+            password = ""
+            action = null
         } else {
             password = ""
             action = null
@@ -83,7 +105,7 @@ fun BackupRestoreSection() {
             Icon(Icons.Rounded.Lock, contentDescription = null)
             Text("Backup & restore", style = MaterialTheme.typography.titleMedium)
             Text(
-                "Move your encrypted LifeVault files, diary, notes, passwords, finance records, recordings, captures, calendar data and private folders to another device.",
+                "Move your encrypted LifeVault data to another device. Backup and restore continue in the background.",
                 style = MaterialTheme.typography.bodySmall
             )
             Button(
@@ -104,10 +126,13 @@ fun BackupRestoreSection() {
                 Spacer(Modifier.width(8.dp))
                 Text("Restore from backup")
             }
-            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (busy) {
+                LinearProgressIndicator(progress = { progress / 100f }, modifier = Modifier.fillMaxWidth())
+                Text("$progress% complete · continues in background", style = MaterialTheme.typography.labelSmall)
+            }
             Text(status, style = MaterialTheme.typography.bodySmall)
             Text(
-                "The .lvbackup file is not a ZIP. It is encrypted with AES-256-GCM and a password-derived key. Restore decrypts the backup and re-encrypts the data for this device. Restore merges data and may replace items with matching IDs.",
+                "The .lvbackup file is encrypted with AES-256-GCM. Keep your backup password safe; LifeVault cannot recover it.",
                 style = MaterialTheme.typography.labelSmall
             )
         }
@@ -121,7 +146,7 @@ fun BackupRestoreSection() {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         if (action == "export")
-                            "Create a backup password of at least 10 characters. You will need this exact password to restore the file on another device."
+                            "Create a backup password of at least 10 characters. You will need it to restore this file."
                         else
                             "Enter the password used when this LifeVault backup was created."
                     )
@@ -134,7 +159,6 @@ fun BackupRestoreSection() {
                         enabled = !busy,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    if (action == "export") Text("Keep this password somewhere safe. LifeVault cannot recover it.", style = MaterialTheme.typography.labelSmall)
                 }
             },
             confirmButton = {

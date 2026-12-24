@@ -1,10 +1,13 @@
 name: Build LifeVault Android APK
 
+# CI check for background backup, alarm purpose and vault performance changes.
+# Validate backup worker, alarm purpose, and encrypted vault metadata caching.
+
 on:
   pull_request:
     branches: [ main, feature/offline-translator-qvac-prototype ]
   push:
-    branches: [ main, feature/offline-translator-qvac-prototype ]
+    branches: [ main, feature/offline-translator-qvac-prototype, feature/backup-background-progress-alarm-purpose-vault-speed ]
   workflow_dispatch:
 
 jobs:

@@ -121,6 +121,8 @@ object EncryptedFileStore {
         } finally {
             if (temporary.exists()) temporary.delete()
         }
+        context.getSharedPreferences("vault_file_index", Context.MODE_PRIVATE).edit()
+            .putString("name_$id", displayName).putLong("size_$id", bytes.size.toLong()).apply()
         VaultFileInfo(id, displayName, bytes.size.toLong(), folderId)
     }
 
@@ -129,23 +131,31 @@ object EncryptedFileStore {
             .orEmpty()
             .mapNotNull { file ->
                 runCatching {
-                    val raw = file.readBytes()
-                    require(raw.size > IV_BYTES)
-                    val plain = VaultCrypto.decrypt(
-                        VaultCrypto.EncryptedPayload(
-                            raw.copyOfRange(0, IV_BYTES),
-                            raw.copyOfRange(IV_BYTES, raw.size)
+                    val id = file.nameWithoutExtension
+                    val cache = context.getSharedPreferences("vault_file_index", Context.MODE_PRIVATE)
+                    val cachedName = cache.getString("name_$id", null)
+                    val cachedSize = cache.getLong("size_$id", -1L)
+                    if (cachedName != null && cachedSize >= 0L) {
+                        VaultFileInfo(id, cachedName, cachedSize, folderId)
+                    } else {
+                        val raw = file.readBytes()
+                        require(raw.size > IV_BYTES)
+                        val plain = VaultCrypto.decrypt(
+                            VaultCrypto.EncryptedPayload(
+                                raw.copyOfRange(0, IV_BYTES),
+                                raw.copyOfRange(IV_BYTES, raw.size)
+                            )
                         )
-                    )
-                    DataInputStream(plain.inputStream()).use { data ->
-                        val nameLength = data.readInt()
-                        require(nameLength in 1..MAX_NAME_BYTES)
-                        val nameBytes = ByteArray(nameLength).also(data::readFully)
-                        val name = nameBytes.toString(Charsets.UTF_8)
-                        val size = data.readLong()
-                        require(size in 0..MAX_FILE_BYTES.toLong())
-                        require(data.available().toLong() == size)
-                        VaultFileInfo(file.nameWithoutExtension, name, size, folderId)
+                        val info = DataInputStream(plain.inputStream()).use { data ->
+                            val nameLength = data.readInt()
+                            require(nameLength in 1..MAX_NAME_BYTES)
+                            val name = ByteArray(nameLength).also(data::readFully).toString(Charsets.UTF_8)
+                            val size = data.readLong()
+                            require(size in 0..MAX_FILE_BYTES.toLong() && data.available().toLong() == size)
+                            VaultFileInfo(id, name, size, folderId)
+                        }
+                        cache.edit().putString("name_$id", info.name).putLong("size_$id", info.size).apply()
+                        info
                     }
                 }.getOrNull()
             }
@@ -219,5 +229,7 @@ object EncryptedFileStore {
     suspend fun deleteFile(context: Context, id: String, folderId: String = ROOT_FOLDER) = withContext(Dispatchers.IO) {
         val file = vaultFile(context, id, folderId)
         if (file.exists()) check(file.delete()) { "Could not delete the encrypted file." }
+        context.getSharedPreferences("vault_file_index", Context.MODE_PRIVATE).edit()
+            .remove("name_$id").remove("size_$id").apply()
     }
 }
