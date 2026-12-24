@@ -20,7 +20,8 @@ import java.util.Locale
 
 class AlarmRingingActivity : Activity() {
     private var alarmId: Int = 0
-    private var alarmLabel: String = "LifeVault alarm"\n    private var alarmPurpose: String = ""
+    private var alarmLabel: String = "LifeVault alarm"
+    private var alarmPurpose: String = ""
     private lateinit var clockText: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -94,7 +95,11 @@ class AlarmRingingActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(0, dp(8), 0, dp(42))
         }
-        root.addView(label, match())\n        if (alarmPurpose.isNotBlank()) {\n            val purpose = TextView(this).apply { text = alarmPurpose; textSize = 14f; setTextColor(Color.rgb(142, 169, 255)); gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(28)) }\n            root.addView(purpose, match())\n        }
+        root.addView(label, match())
+        if (alarmPurpose.isNotBlank()) {
+            val purpose = TextView(this).apply { text = alarmPurpose; textSize = 14f; setTextColor(Color.rgb(142, 169, 255)); gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(28)) }
+            root.addView(purpose, match())
+        }
         val snooze = makeButton("SNOOZE  ·  5 MINUTES", Color.rgb(74, 105, 178), Color.WHITE)
         snooze.setOnClickListener {
             LifeVaultAlarm.scheduleAfterDelay(this, alarmId, alarmLabel, 5 * 60 * 1000L)
@@ -136,7 +141,8 @@ class AlarmRingingActivity : Activity() {
 
     private fun readIntent(intent: Intent?) {
         alarmId = intent?.getIntExtra(LifeVaultAlarm.EXTRA_ID, 0) ?: 0
-        alarmLabel = intent?.getStringExtra(LifeVaultAlarm.EXTRA_LABEL) ?: "LifeVault alarm"\n        alarmPurpose = intent?.getStringExtra(LifeVaultAlarm.EXTRA_PURPOSE) ?: ""
+        alarmLabel = intent?.getStringExtra(LifeVaultAlarm.EXTRA_LABEL) ?: "LifeVault alarm"
+        alarmPurpose = intent?.getStringExtra(LifeVaultAlarm.EXTRA_PURPOSE) ?: ""
     }
 
     private fun stopCurrentAlarm() {
